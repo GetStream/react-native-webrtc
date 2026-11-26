@@ -1,5 +1,6 @@
 package com.oney.WebRTCModule;
 
+import android.util.Log;
 import androidx.annotation.Nullable;
 import androidx.core.util.Consumer;
 
@@ -24,6 +25,7 @@ public abstract class AbstractVideoCaptureController {
     protected VideoCapturer videoCapturer;
 
     protected CapturerEventsListener capturerEventsListener;
+    private String TAG = "AbsVidCaptControl";
 
     public AbstractVideoCaptureController(int width, int height, int fps) {
         this.targetWidth = width;
@@ -78,9 +80,10 @@ public abstract class AbstractVideoCaptureController {
         try {
             videoCapturer.startCapture(targetWidth, targetHeight, targetFps);
         } catch (RuntimeException e) {
-            // XXX This can only fail if we initialize the capturer incorrectly,
-            // which we don't. Thus, ignore any failures here since we trust
-            // ourselves.
+            // CameraCapturer throws only if it was not initialized, which we always do first. Other
+            // capturers may throw at runtime (for example screen capture). Log it: an error here
+            // never reaches CameraEventsHandler, so nothing else would report it.
+            Log.e(TAG, "[startCapture] failed", e);
         }
     }
 
@@ -111,5 +114,11 @@ public abstract class AbstractVideoCaptureController {
     public interface CapturerEventsListener {
         /** Called when the capturer is ended and in an irrecoverable state. */
         public void onCapturerEnded();
+
+        /**
+         * Called when the capturer stops sending frames for a reason outside the app
+         * (muted = true), and when frames come back (muted = false). The track stays live.
+         */
+        default void onCapturerMuteChanged(boolean muted) {}
     }
 }
