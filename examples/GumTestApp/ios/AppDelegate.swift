@@ -10,6 +10,7 @@ import React
 import React_RCTAppDelegate
 import ReactAppDependencyProvider
 import UIKit
+import stream_react_native_webrtc
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -69,4 +70,16 @@ class SceneDelegate: RCTDefaultReactNativeFactoryDelegate, UIWindowSceneDelegate
     Bundle.main.url(forResource: "main", withExtension: "jsbundle")
     #endif
   }
+}
+
+// Never called. It only has to compile: Stream's downstream libs `import stream_react_native_webrtc` and use
+// these Swift, Objective-C and WebRTC types, so CI catches a broken module surface (CocoaPods and SwiftPM builds).
+private func compileCheckStreamReactNativeWebRTCModuleSurface() {
+  _ = WebRTCModuleOptions.sharedInstance()
+  _ = AudioDeviceModule.self
+  _ = ScreenAudioCapture.self
+  _ = PeerConnectionFactoryRegistry.self
+  _ = ProcessorProvider.self
+  _ = RTCVideoViewManager.self
+  _ = RTCPeerConnectionFactory.self
 }
