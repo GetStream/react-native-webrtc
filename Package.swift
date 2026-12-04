@@ -1,5 +1,6 @@
 // swift-tools-version: 6.0
 
+import Foundation
 import PackageDescription
 
 // Swift Package Manager manifest, for apps that React Native 0.88+ builds with SwiftPM
@@ -13,11 +14,23 @@ import PackageDescription
 let packageName = "stream_react_native_webrtc"
 
 // Stream's WebRTC build (module `WebRTC`): the exact asset and SHA-256 the podspec downloads.
-// When bumping: update both here and in stream-react-native-webrtc.podspec.
-let webrtcVersion = "156.0.7"
-let webrtcSHA256 = "76a2e7b2cb668cfd03acdb5b3f6cf69e7587665cd4d0f2214c0c0a1a28544d6b"
+// Version and SHA-256 come from `streamWebRTC` in package.json, which the podspec reads too; bump them there.
+func streamWebRTCConfig() -> (version: String, sha256: String) {
+  let packageJSON = URL(fileURLWithPath: Context.packageDirectory).appendingPathComponent("package.json")
+  guard let data = FileManager.default.contents(atPath: packageJSON.path),
+    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+    let config = json["streamWebRTC"] as? [String: Any],
+    let version = config["version"] as? String,
+    let sha256 = config["sha256"] as? String
+  else {
+    fatalError("\(packageJSON.path) must define streamWebRTC.version and streamWebRTC.sha256")
+  }
+  return (version, sha256)
+}
+
+let webrtc = streamWebRTCConfig()
 let webrtcURL =
-  "https://github.com/GetStream/stream-video-swift-webrtc/releases/download/\(webrtcVersion)/WebRTC.xcframework.zip"
+  "https://github.com/GetStream/stream-video-swift-webrtc/releases/download/\(webrtc.version)/WebRTC.xcframework.zip"
 
 // SwiftPM cannot compile Swift and Objective-C in one target, so the sources are split:
 //   RCTWebRTCSocket  - `SocketConnection` (plain Foundation), the only Objective-C class the Swift code uses;
@@ -51,7 +64,7 @@ let package = Package(
     .package(name: "React-GeneratedCode", path: "../../../ios"),
   ],
   targets: [
-    .binaryTarget(name: "WebRTC", url: webrtcURL, checksum: webrtcSHA256),
+    .binaryTarget(name: "WebRTC", url: webrtcURL, checksum: webrtc.sha256),
     .target(
       name: "RCTWebRTCSocket",
       path: "ios/RCTWebRTCSocket",
