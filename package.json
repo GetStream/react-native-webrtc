@@ -16,6 +16,9 @@
     "webrtc"
   ],
   "react-native": "src/index.ts",
+  "swiftpmConfig": {
+    "name": "stream_react_native_webrtc"
+  },
   "types": "lib/typescript/index.d.ts",
   "main": "lib/commonjs/index.js",
   "module": "lib/module/index.js",
@@ -34,6 +37,8 @@
     "macos",
     "cpp",
     "stream-react-native-webrtc.podspec",
+    "Package.swift",
+    "spm",
     "package.json",
     "WebRTC.xcframework.zip",
     "app.plugin.js",

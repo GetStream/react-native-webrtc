@@ -22,6 +22,9 @@
 #import <stream_react_native_webrtc/stream_react_native_webrtc-Swift.h>
 #elif __has_include("stream_react_native_webrtc-Swift.h")
 #import "stream_react_native_webrtc-Swift.h"
+#else
+// Swift Package Manager: the Swift sources are the separate `RCTWebRTCSwift` target (see Package.swift).
+@import RCTWebRTCSwift;
 #endif
 
 // ADM log lines forwarded to JS as `audioDeviceModuleEngineError`.
