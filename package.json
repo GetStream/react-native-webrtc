@@ -41,6 +41,7 @@
     "macos",
     "cpp",
     "stream-react-native-webrtc.podspec",
+    "react-native.config.js",
     "Package.swift",
     "spm",
     "package.json",
