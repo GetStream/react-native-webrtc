@@ -19,7 +19,7 @@ Don't forget to follow platform guides below to cover any extra required steps.
 ## Guides
 
 - [Android Install](./Documentation/AndroidInstallation.md)
-- [iOS Install](./Documentation/iOSInstallation.md)
+- [iOS Install](./Documentation/iOSInstallation.md) (CocoaPods, or [Swift Package Manager](./Documentation/iOSInstallation.md#swift-package-manager-react-native-088) on React Native 0.88+)
 - [tvOS Install](./Documentation/tvOSInstallation.md)
 - [Basic Usage](./Documentation/BasicUsage.md)
 - [Step by Step Call Guide](./Documentation/CallGuide.md)
