@@ -12,6 +12,10 @@ if (process.argv.includes(macSwitch)) {
     module.exports = {
         dependency: {
             platforms: {
+                // Must be present (even empty): RN's SwiftPM autolinking (react-native/scripts/spm/
+                // expand-spm-dependencies.js) reads this file raw and skips a transitive dependency
+                // (e.g. declared by Stream's libs in `swiftpmConfig.dependencies`) without `platforms.ios`.
+                ios: {},
                 android: {
                     // No Fabric components. Skips the CLI's default `**/*.{js,ts}` scan of the whole package,
                     // which in this repo would also loop through the SwiftPM autolinking symlink of
