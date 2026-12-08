@@ -929,6 +929,11 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(peerConnectionRemoveTrack
 
 - (void)peerConnection:(RTCPeerConnection *)peerConnection didOpenDataChannel:(RTCDataChannel *)dataChannel {
     dispatch_async(self.workerQueue, ^{
+        // Queued behind peerConnectionDispose (factory teardown disposes inline): the PC is gone.
+        if (self.peerConnections[peerConnection.reactTag] != peerConnection) {
+            return;
+        }
+
         NSString *reactTag = [[NSUUID UUID] UUIDString];
         DataChannelWrapper *dcw = [[DataChannelWrapper alloc] initWithChannel:dataChannel reactTag:reactTag];
         dcw.pcId = peerConnection.reactTag;
