@@ -74,7 +74,7 @@ class SceneDelegate: RCTDefaultReactNativeFactoryDelegate, UIWindowSceneDelegate
 
 // Never called. It only has to compile: Stream's downstream libs `import stream_react_native_webrtc` and use
 // these Swift, Objective-C and WebRTC types, so CI catches a broken module surface (CocoaPods and SwiftPM builds).
-private func compileCheckStreamReactNativeWebRTCModuleSurface() {
+private func compileCheckStreamReactNativeWebRTCModuleSurface(_ webRTCModule: WebRTCModule) {
   _ = WebRTCModuleOptions.sharedInstance()
   _ = AudioDeviceModule.self
   _ = ScreenAudioCapture.self
@@ -82,4 +82,9 @@ private func compileCheckStreamReactNativeWebRTCModuleSurface() {
   _ = ProcessorProvider.self
   _ = RTCVideoViewManager.self
   _ = RTCPeerConnectionFactory.self
+  // WebRTCModule members typed with its Swift classes (under SwiftPM, spm/.../WebRTCModule+SwiftTypes.swift).
+  let audioDeviceModule: AudioDeviceModule? = webRTCModule.audioDeviceModule
+  let currentAudioDeviceModule: AudioDeviceModule? = webRTCModule.currentAudioDeviceModuleOrNil()
+  let factoryRegistry: PeerConnectionFactoryRegistry? = webRTCModule.factoryRegistry
+  _ = (audioDeviceModule, currentAudioDeviceModule, factoryRegistry)
 }
