@@ -4,25 +4,23 @@ import android.content.Context;
 import android.hardware.camera2.CameraManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import java.util.HashMap;
-import java.util.Map;
-
 /**
- * Gets the camera back after Android disconnected it while the app still requests capture,
- * usually because another app opened a camera. libwebrtc stops capturing in that case and never
- * opens the camera again by itself. We reopen it on the same capturer, so the same track
- * continues.
+ * Gets the camera back after capture stopped while the app still requests it: Android
+ * disconnected the camera (usually because another app opened a camera), or the camera reported
+ * an error. libwebrtc stops capturing in both cases and never opens the camera again by itself.
+ * We reopen it on the same capturer, so the same track continues.
  *
  * <h2>Normal path</h2>
  *
  * <p>Each "Later" starts on its own; this is not one call stack.
  *
  * <pre>{@code
- * The capturer reports the disconnect:
+ * The capturer reports the disconnect (or an error, see below):
  *   onCameraDisconnected(cameraId)
  *     -> startRecovery()                    [remember which camera to wait for]
  *          -> setCaptureInterrupted(true)   [track: mute]
@@ -49,21 +47,33 @@ import java.util.Map;
  * <p>No polling: a try starts only after an Android callback. Recovery succeeds when the first
  * frame arrives, not when {@code reopenCamera()} returns.
  *
+ * <h2>Camera errors</h2>
+ *
+ * <p>Every libwebrtc camera error except the 10 s start timeout means capture has stopped: the
+ * camera could not be opened (also after a camera switch), or a running session failed and
+ * libwebrtc stopped it. So an error starts a recovery the same way a disconnect does. The start
+ * timeout is only a warning: the open continues and may still deliver frames.
+ *
  * <h2>When a try does not work</h2>
  *
  * <pre>{@code
  * The capturer reports, while REOPENING:
- *   start timeout (a 10 s warning)  -> ignore: the open still runs
- *   any other error, or disconnected again
- *     -> onReopenFailed()           [wait for the next signal]
+ *   start timeout (a 10 s warning)       -> ignore: the open still runs
+ *   another app still has the camera     -> onReopenFailed(): wait for the next signal
+ *     (disconnected again, "in use", "too many other open camera devices")
+ *   any other error                      -> onReopenFailed(): counts as a failed try
  *
- * After MAX_REOPEN_ATTEMPTS (5) tries:
+ * After MAX_FAILED_REOPENS (5) failed tries:
  *   failRecovery() -> Listener.onRecoveryFailed()   [track: ended]
  * }</pre>
  *
+ * <p>A try blocked by another app does not count: the user may stay in the other app for a long
+ * time, and Android may send several signals meanwhile. We keep waiting, and the track stays
+ * muted, until the camera comes back or the app turns the camera off. This never polls: each try
+ * still needs a signal from Android.
+ *
  * <p>A signal that arrives during a try is kept: if the try fails, the next try is scheduled
- * right away. Errors outside a recovery (a slow first open, a rejected camera switch) are only
- * logged.
+ * right away.
  *
  * <h2>The app turns the camera off or on</h2>
  *
@@ -92,6 +102,8 @@ import java.util.Map;
  */
 class CameraRecoveryController {
 
+    private static final String TAG = CameraRecoveryController.class.getSimpleName();
+
     /** Opens the camera again. Implemented by CameraCaptureController. */
     interface CameraReopener {
         /** Open the camera again on the same capturer, so the same track continues. */
@@ -112,7 +124,7 @@ class CameraRecoveryController {
 
     /** How far we are in getting the camera back. Not the camera's state: libwebrtc tracks that. */
     private enum RecoveryState {
-        /** The camera may be on or off. Only a disconnect starts a recovery. */
+        /** The camera may be on or off. A disconnect or a camera error starts a recovery. */
         NOT_RECOVERING,
         /** Recovering: another app took the camera. We wait for Android to say "try again". */
         WAITING_FOR_SIGNAL,
@@ -122,15 +134,20 @@ class CameraRecoveryController {
         REOPENING
     }
 
-    /** Gives the other app time to finish closing the camera. */
+    /**
+     * Merges signals that arrive close together (for example onCameraAvailable and
+     * onCameraAccessPrioritiesChanged when the other app closes) into one try. Not needed to give
+     * the other app time to close the camera: libwebrtc's startCapture() already tries to open it
+     * 3 times, 500 ms apart.
+     */
     static final long REOPEN_DELAY_MS = 500;
 
     /**
-     * Tries per recovery before we give up. Each try needs a signal from Android, so this is not a
-     * time limit. A try fails both when the camera is broken and when the other app still holds it,
-     * and Android may keep sending signals while it does.
+     * Failed tries per recovery before we give up and end the track. Only tries that fail for a
+     * reason other than another app holding the camera count: those mean the camera itself may be
+     * broken. Each try needs a signal from Android, so this is not a time limit.
      */
-    static final int MAX_REOPEN_ATTEMPTS = 5;
+    static final int MAX_FAILED_REOPENS = 5;
 
     private final CameraManager cameraManager;
     private final CameraReopener reopener;
@@ -140,8 +157,8 @@ class CameraRecoveryController {
 
     // Recovery state: main thread only.
     private RecoveryState recoveryState = RecoveryState.NOT_RECOVERING;
-    /** Tries started in this recovery, whatever their outcome. */
-    private int reopenAttempts = 0;
+    /** Tries in this recovery that failed for a reason other than another app holding the camera. */
+    private int failedReopens = 0;
     /** We told the listener capture is interrupted, and frames have not come back yet. */
     private boolean captureInterrupted = false;
     /**
@@ -154,13 +171,13 @@ class CameraRecoveryController {
     /** The CameraManager id of the camera we are getting back. */
     @Nullable
     private String recoveryCameraId;
-    /** Last known state of each camera id while listening: true = free, false = in use. */
-    private final Map<String, Boolean> knownAvailability = new HashMap<>();
     /**
-     * This recovery already used its one try for "the first report says our camera is free".
-     * Set even when a try was already scheduled and the report only joined it.
+     * Last known state of our camera while listening: true = free, false = in use, null = Android
+     * has not reported it yet. Cleared when listening starts or stops, so it is null only until
+     * the first report of a recovery.
      */
-    private boolean initialAvailabilityRetryUsed = false;
+    @Nullable
+    private Boolean ourCameraAvailable;
     private boolean listening = false;
 
     // Shared between threads: see "Threads and locks" in the class doc.
@@ -235,13 +252,52 @@ class CameraRecoveryController {
     // ---- Normal path, in order ----
 
     /**
-     * Called by the capturer (camera thread) when Android closed our camera device, usually
-     * because another app opened a camera. {@code cameraId} is the CameraManager id of the camera
-     * that was disconnected, or null if unknown. On the main thread: starts a recovery, or, if we
-     * were reopening, counts a failed try. Next: {@link #startRecovery} or
-     * {@link #onReopenFailed}.
+     * Called by the capturer (camera thread) when Android closed our camera device. {@code cameraId}
+     * is the CameraManager id of the camera that was disconnected, or null if unknown. Next:
+     * {@link #onCaptureStopped}.
+     *
+     * <p>Android's {@code CameraDevice.StateCallback.onDisconnected} docs give these reasons:
+     * <ul>
+     *   <li>A higher-priority client opened the camera: another app, for example the system Camera
+     *       app. This is the case recovery is built for.</li>
+     *   <li>The camera device was removed, for example a USB camera was unplugged.</li>
+     *   <li>Other system reasons, which the docs leave open.</li>
+     * </ul>
+     *
+     * <p>libwebrtc does not tell us which one it was, so we treat every disconnect as another app
+     * taking the camera ({@code byAnotherApp = true}): a disconnect during a try does not count as
+     * a failed try. Removable cameras are not supported for now. If one is unplugged, we keep
+     * waiting for it, and only the later tries that fail with another error count towards
+     * {@link #MAX_FAILED_REOPENS}.
      */
     void onCameraDisconnected(@Nullable String cameraId) {
+        onCaptureStopped(cameraId, true);
+    }
+
+    /**
+     * Called by the capturer when the camera could not be opened, a running session failed, or the
+     * camera is slow to start ({@link CameraErrorDescriptions#CAMERA_START_TIMEOUT}, sent from the
+     * main thread). {@code cameraId} is the CameraManager id of the camera that was opened last, or
+     * null if unknown.
+     *
+     * <p>The start timeout is only a warning: the open continues, so we wait for the first frame or
+     * a real failure. Any other error means libwebrtc has no camera session any more, the same
+     * outcome as a disconnect. Next: {@link #onCaptureStopped}.
+     */
+    void onCameraError(@Nullable String cameraId, @Nullable String errorDescription) {
+        if (CameraErrorDescriptions.isStartTimeout(errorDescription)) {
+            return;
+        }
+        onCaptureStopped(cameraId, CameraErrorDescriptions.isCameraInUse(errorDescription));
+    }
+
+    /**
+     * Any thread. libwebrtc stopped capturing while the app still requests it. On the main thread:
+     * starts a recovery, or, if we were reopening, ends the try. {@code byAnotherApp}: another app
+     * holds the camera, so a failed try does not count. Next: {@link #startRecovery} or
+     * {@link #onReopenFailed}.
+     */
+    private void onCaptureStopped(@Nullable String cameraId, boolean byAnotherApp) {
         final int eventStartStopCount = currentStartStopCount();
         mainHandler.post(() -> {
             if (!isStillCurrent(eventStartStopCount)) {
@@ -252,12 +308,11 @@ class CameraRecoveryController {
                     startRecovery(eventStartStopCount, cameraId);
                     break;
                 case REOPENING:
-                    // The other app took the camera again during our try.
-                    onReopenFailed();
+                    onReopenFailed(byAnotherApp);
                     break;
                 case WAITING_FOR_SIGNAL:
                 case REOPEN_SCHEDULED:
-                    // Called again while we already wait: nothing to do.
+                    // Reported again while we already wait: nothing to do.
                     break;
             }
         });
@@ -267,9 +322,8 @@ class CameraRecoveryController {
     private void startRecovery(int eventStartStopCount, @Nullable String cameraId) {
         recoveryStartStopCount = eventStartStopCount;
         recoveryCameraId = cameraId;
-        reopenAttempts = 0;
+        failedReopens = 0;
         cameraMayBeFreeDuringReopen = false;
-        initialAvailabilityRetryUsed = false;
         setCaptureInterrupted(true);
         recoveryState = RecoveryState.WAITING_FOR_SIGNAL;
         startListening();
@@ -281,7 +335,7 @@ class CameraRecoveryController {
             return;
         }
         listening = true;
-        knownAvailability.clear();
+        ourCameraAvailable = null;
         cameraManager.registerAvailabilityCallback(availabilityCallback, mainHandler);
     }
 
@@ -291,23 +345,23 @@ class CameraRecoveryController {
      * Next: {@link #onCameraMayBeFree}.
      */
     private void onAvailabilityChanged(String cameraId, boolean available) {
-        if (!listening) {
+        if (!listening || !cameraId.equals(recoveryCameraId)) {
+            // Only our camera matters.
             return;
         }
-        Boolean wasAvailable = knownAvailability.put(cameraId, available);
-        if (!available || !cameraId.equals(recoveryCameraId)) {
-            // Only our camera becoming free matters.
+        Boolean wasAvailable = ourCameraAvailable;
+        ourCameraAvailable = available;
+        if (!available) {
             return;
         }
         if (Boolean.FALSE.equals(wasAvailable)) {
             // Our camera changed from in use to free.
             onCameraMayBeFree();
-        } else if (wasAvailable == null && !initialAvailabilityRetryUsed) {
+        } else if (wasAvailable == null) {
             // Android reports how every camera is right after we register. Our camera may already
             // be free (the other app released it before we started listening), so try once.
             // Seen on Samsung: our camera is reported free while the Camera app holds a private
             // camera id, so this try fails and we wait for a priority change.
-            initialAvailabilityRetryUsed = true;
             onCameraMayBeFree();
         }
     }
@@ -345,6 +399,7 @@ class CameraRecoveryController {
      * Main thread, {@link #REOPEN_DELAY_MS} after a signal. Opens the camera again if the app still
      * requests capture and has not stopped or restarted it since. Next: {@link #onFramesArrived} on success, or
      * {@link #onCameraDisconnected} / {@link #onCameraError} leading to {@link #onReopenFailed}.
+     * Every try is logged, so a device log shows how often Android sends signals.
      */
     private void reopenNow() {
         if (recoveryState != RecoveryState.REOPEN_SCHEDULED) {
@@ -360,7 +415,7 @@ class CameraRecoveryController {
             }
             recoveryState = RecoveryState.REOPENING;
             cameraMayBeFreeDuringReopen = false;
-            reopenAttempts++;
+            Log.d(TAG, "Opening the camera again (failed tries so far: " + failedReopens + ")");
             reopener.reopenCamera();
         }
     }
@@ -385,48 +440,25 @@ class CameraRecoveryController {
         stopListening();
         mainHandler.removeCallbacks(reopenNowRunnable);
         recoveryState = RecoveryState.NOT_RECOVERING;
-        reopenAttempts = 0;
+        failedReopens = 0;
         cameraMayBeFreeDuringReopen = false;
-        initialAvailabilityRetryUsed = false;
         recoveryCameraId = null;
     }
 
     // ---- Failures ----
 
     /**
-     * Called by the capturer when the camera could not be opened, a fatal camera error happened, or
-     * the camera is slow to start ({@link CameraErrorDescriptions#CAMERA_START_TIMEOUT}, sent from
-     * the main thread). On the main thread, and only while reopening: keeps waiting on the start
-     * timeout, and counts a failed try otherwise.
-     *
-     * <p>In any other recovery state the error changes nothing (the capturer already logged it). In
-     * {@code NOT_RECOVERING} it is not about a recovery: a slow first open, or a rejected camera switch.
-     * Ending the track there would be final, even though the camera may still start.
+     * Main thread. Our try failed. If another app still has the camera, we wait for the next
+     * signal without counting the try. Otherwise the try counts, and after
+     * {@link #MAX_FAILED_REOPENS} failed tries: {@link #failRecovery}.
      */
-    void onCameraError(@Nullable String errorDescription) {
-        final int eventStartStopCount = currentStartStopCount();
-        mainHandler.post(() -> {
-            if (!isStillCurrent(eventStartStopCount) || recoveryState != RecoveryState.REOPENING) {
+    private void onReopenFailed(boolean byAnotherApp) {
+        if (!byAnotherApp) {
+            failedReopens++;
+            if (failedReopens >= MAX_FAILED_REOPENS) {
+                failRecovery();
                 return;
             }
-            if (CameraErrorDescriptions.isStartTimeout(errorDescription)) {
-                // Only a warning: the open continues. Wait for the first frame or a real failure.
-                return;
-            }
-            // Usually the other app still has the camera (on Samsung, while its Camera app runs:
-            // "too many other open camera devices"), sometimes the camera is broken.
-            onReopenFailed();
-        });
-    }
-
-    /**
-     * Main thread. Our try failed. After {@link #MAX_REOPEN_ATTEMPTS} tries: {@link #failRecovery}.
-     * Otherwise waits for the next signal.
-     */
-    private void onReopenFailed() {
-        if (reopenAttempts >= MAX_REOPEN_ATTEMPTS) {
-            failRecovery();
-            return;
         }
         waitForNextSignal();
     }
@@ -488,7 +520,7 @@ class CameraRecoveryController {
             return;
         }
         listening = false;
-        knownAvailability.clear();
+        ourCameraAvailable = null;
         cameraManager.unregisterAvailabilityCallback(availabilityCallback);
     }
 

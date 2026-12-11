@@ -185,7 +185,7 @@ public class CameraRecoveryControllerTest {
         // the try from the first report fails...
         android.onCameraAvailable(OUR_CAMERA);
         passTime(CameraRecoveryController.REOPEN_DELAY_MS);
-        openFailed();
+        openBlocked();
 
         // ...and the Camera app closing later still brings the camera back.
         prioritiesChanged();
@@ -244,7 +244,7 @@ public class CameraRecoveryControllerTest {
         passTime(CameraRecoveryController.REOPEN_DELAY_MS);
 
         // The reopen fails, but the app turns the camera off and on before the error is handled.
-        recovery.onCameraError(FATAL_ERROR);
+        recovery.onCameraError(OUR_CAMERA, FATAL_ERROR);
         recovery.setCaptureRequested(false);
         recovery.setCaptureRequested(true);
         runMainThread();
@@ -317,19 +317,46 @@ public class CameraRecoveryControllerTest {
         verify(cameraManager, never()).registerAvailabilityCallback(any(), any(Handler.class));
     }
 
-    // ---- Errors while no recovery runs ----
+    // ---- Errors while no recovery runs (review: a camera error mid-call left a black live track) ----
 
     @Test
-    public void keepsTheTrackLiveWhenTheFirstOpenIsSlowOrFailsWithoutARecovery() {
-        // A slow first open (the camera may still start), then an ordinary error, for example a
-        // rejected camera switch. Neither is about another app taking the camera.
-        recovery.onCameraError(CameraErrorDescriptions.CAMERA_START_TIMEOUT);
-        recovery.onCameraError(FATAL_ERROR);
+    public void ignoresASlowFirstOpenWhileNoRecoveryRuns() {
+        // libwebrtc's 10 s warning: the open continues and may still deliver frames.
+        recovery.onCameraError(OUR_CAMERA, CameraErrorDescriptions.CAMERA_START_TIMEOUT);
         runMainThread();
         passTime(CameraRecoveryController.REOPEN_DELAY_MS * 10);
 
         assertEquals(new ArrayList<String>(), controller.calls);
         verify(cameraManager, never()).registerAvailabilityCallback(any(), any(Handler.class));
+    }
+
+    @Test
+    public void pausesTheVideoAndGetsTheCameraBackAfterACameraErrorMidCall() {
+        // A running session failed, or a camera switch could not open the new camera. Either way
+        // libwebrtc has no camera session left: the same as a disconnect.
+        recovery.onCameraError(OUR_CAMERA, FATAL_ERROR);
+        runMainThread();
+        assertEquals(Arrays.asList("interrupted"), controller.calls);
+
+        prioritiesChanged();
+        passTime(CameraRecoveryController.REOPEN_DELAY_MS);
+        framesArrived();
+
+        assertEquals(Arrays.asList("interrupted", "reopen", "resumed"), controller.calls);
+    }
+
+    @Test
+    public void waitsForOurCameraAfterAnErrorWhenAnotherAppHasIt() {
+        // The first open failed because another app holds the camera.
+        recovery.onCameraError(OUR_CAMERA, CameraErrorDescriptions.CAMERA_IN_USE);
+        runMainThread();
+        CameraManager.AvailabilityCallback android = registeredCallback();
+        android.onCameraUnavailable(OUR_CAMERA);
+
+        android.onCameraAvailable(OUR_CAMERA); // the other app freed it
+        passTime(CameraRecoveryController.REOPEN_DELAY_MS);
+
+        assertEquals(Arrays.asList("interrupted", "reopen"), controller.calls);
     }
 
     // ---- Errors during a reopen ----
@@ -350,14 +377,17 @@ public class CameraRecoveryControllerTest {
         verify(cameraManager).unregisterAvailabilityCallback(any());
     }
 
+    // ---- Review: tries blocked by another app must not use up the limit ----
+
     @Test
-    public void keepsWaitingForTheCameraWhileAnotherAppBlocksEveryTryBelowTheLimit() {
+    public void keepsWaitingForTheCameraWhileAnotherAppBlocksEveryTry() {
         cameraTaken();
-        int blockedTries = CameraRecoveryController.MAX_REOPEN_ATTEMPTS - 1;
+        // Many more blocked tries than the limit: the user stays in the other app a long time.
+        int blockedTries = CameraRecoveryController.MAX_FAILED_REOPENS * 3;
         for (int i = 1; i <= blockedTries; i++) {
             prioritiesChanged();
             passTime(CameraRecoveryController.REOPEN_DELAY_MS);
-            openFailed();
+            openBlocked();
 
             // No polling: time alone never starts another try.
             passTime(CameraRecoveryController.REOPEN_DELAY_MS * 10);
@@ -375,16 +405,56 @@ public class CameraRecoveryControllerTest {
     }
 
     @Test
-    public void countsBeingDisconnectedAgainDuringAReopenAsATry() {
+    public void doesNotCountBeingDisconnectedAgainDuringAReopen() {
         cameraTaken();
-        for (int i = 0; i < CameraRecoveryController.MAX_REOPEN_ATTEMPTS; i++) {
+        int tries = CameraRecoveryController.MAX_FAILED_REOPENS * 3;
+        for (int i = 0; i < tries; i++) {
             prioritiesChanged();
             passTime(CameraRecoveryController.REOPEN_DELAY_MS);
             cameraTaken(); // the other app takes the camera again during our try
         }
 
-        assertEquals(CameraRecoveryController.MAX_REOPEN_ATTEMPTS, controller.reopens());
+        assertEquals(tries, controller.reopens());
+        assertEquals(0, controller.count("recoveryFailed"));
+    }
+
+    @Test
+    public void countsOnlyTriesThatFailForAnotherReason() {
+        cameraTaken();
+        // Failed tries below the limit, with many blocked tries in between...
+        for (int i = 0; i < CameraRecoveryController.MAX_FAILED_REOPENS - 1; i++) {
+            prioritiesChanged();
+            passTime(CameraRecoveryController.REOPEN_DELAY_MS);
+            openFailed();
+            for (int j = 0; j < 3; j++) {
+                prioritiesChanged();
+                passTime(CameraRecoveryController.REOPEN_DELAY_MS);
+                openBlocked();
+            }
+        }
+        assertEquals(0, controller.count("recoveryFailed"));
+
+        // ...and the next failed try reaches it.
+        prioritiesChanged();
+        passTime(CameraRecoveryController.REOPEN_DELAY_MS);
+        openFailed();
+
         assertEquals("recoveryFailed", controller.calls.get(controller.calls.size() - 1));
+    }
+
+    @Test
+    public void treatsTheInUseReasonFromOpenCameraAsBlocked() {
+        cameraTaken();
+        for (int i = 0; i < CameraRecoveryController.MAX_FAILED_REOPENS * 2; i++) {
+            prioritiesChanged();
+            passTime(CameraRecoveryController.REOPEN_DELAY_MS);
+            // Camera2Session's text when CameraManager.openCamera() throws.
+            recovery.onCameraError(OUR_CAMERA, "Failed to open camera: android.hardware.camera2"
+                    + ".CameraAccessException: CAMERA_IN_USE (4): connectHelper:1912: Camera in use");
+            runMainThread();
+        }
+
+        assertEquals(0, controller.count("recoveryFailed"));
     }
 
     @Test
@@ -394,7 +464,7 @@ public class CameraRecoveryControllerTest {
         passTime(CameraRecoveryController.REOPEN_DELAY_MS);
 
         prioritiesChanged(); // kept: arrives while our try runs
-        openFailed();
+        openBlocked();
         passTime(CameraRecoveryController.REOPEN_DELAY_MS);
 
         assertEquals(2, controller.reopens());
@@ -403,22 +473,22 @@ public class CameraRecoveryControllerTest {
     // ---- Giving up ----
 
     @Test
-    public void endsTheTrackAfterTheMostTries() {
+    public void endsTheTrackAfterTheMostFailedTries() {
         cameraTaken();
-        for (int i = 0; i < CameraRecoveryController.MAX_REOPEN_ATTEMPTS; i++) {
+        for (int i = 0; i < CameraRecoveryController.MAX_FAILED_REOPENS; i++) {
             prioritiesChanged();
             passTime(CameraRecoveryController.REOPEN_DELAY_MS);
             openFailed();
         }
 
-        assertEquals(CameraRecoveryController.MAX_REOPEN_ATTEMPTS, controller.reopens());
+        assertEquals(CameraRecoveryController.MAX_FAILED_REOPENS, controller.reopens());
         assertEquals("recoveryFailed", controller.calls.get(controller.calls.size() - 1));
         verify(cameraManager).unregisterAvailabilityCallback(any());
 
         // Further signals change nothing.
         prioritiesChanged();
         passTime(CameraRecoveryController.REOPEN_DELAY_MS);
-        assertEquals(CameraRecoveryController.MAX_REOPEN_ATTEMPTS, controller.reopens());
+        assertEquals(CameraRecoveryController.MAX_FAILED_REOPENS, controller.reopens());
     }
 
     // ---- Helpers: the test plays Android and the camera ----
@@ -428,15 +498,21 @@ public class CameraRecoveryControllerTest {
         runMainThread();
     }
 
-    /** The try failed: another app still holds the camera, or the camera is broken. */
+    /** The try failed for a reason other than another app: the camera may be broken. */
     private void openFailed() {
-        recovery.onCameraError(FATAL_ERROR);
+        recovery.onCameraError(OUR_CAMERA, FATAL_ERROR);
+        runMainThread();
+    }
+
+    /** The try failed because another app still holds a camera (Samsung's Camera app). */
+    private void openBlocked() {
+        recovery.onCameraError(OUR_CAMERA, CameraErrorDescriptions.MAX_CAMERAS_IN_USE);
         runMainThread();
     }
 
     /** libwebrtc's 10 s warning while the open continues. */
     private void openTimedOut() {
-        recovery.onCameraError(CameraErrorDescriptions.CAMERA_START_TIMEOUT);
+        recovery.onCameraError(OUR_CAMERA, CameraErrorDescriptions.CAMERA_START_TIMEOUT);
         runMainThread();
     }
 

@@ -71,12 +71,13 @@ public class CameraCaptureController extends AbstractVideoCaptureController {
             cameraRecovery.onCameraDisconnected(currentCameraManagerId());
         }
 
-        // The camera could not be opened, a fatal camera error happened, or the camera is slow to
-        // start (a warning: the open continues).
+        // The camera could not be opened (also after a switch), a running session failed, or the
+        // camera is slow to start (a warning: the open continues). In all but the last, libwebrtc
+        // has no camera session any more.
         @Override
         public void onCameraError(String errorDescription) {
             super.onCameraError(errorDescription);
-            cameraRecovery.onCameraError(errorDescription);
+            cameraRecovery.onCameraError(currentCameraManagerId(), errorDescription);
         }
 
         @Override

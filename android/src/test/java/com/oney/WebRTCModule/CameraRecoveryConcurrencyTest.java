@@ -85,7 +85,7 @@ public class CameraRecoveryConcurrencyTest {
 
     @Test
     public void cameraThreadIsNotBlockedWhenItReportsAnErrorDuringAReopen() {
-        assertCallbackReturnsDuringReopen(() -> recovery.onCameraError(CAMERA_IN_USE));
+        assertCallbackReturnsDuringReopen(() -> recovery.onCameraError(CAMERA_ID, CAMERA_IN_USE));
     }
 
     @Test
@@ -139,7 +139,7 @@ public class CameraRecoveryConcurrencyTest {
     public void eventsQueuedBeforeTheCameraWasTurnedOffAndOnAreIgnored() throws Exception {
         finish(cameraThread.submit(() -> {
             recovery.onCameraDisconnected(CAMERA_ID);
-            recovery.onCameraError(CAMERA_IN_USE);
+            recovery.onCameraError(CAMERA_ID, CAMERA_IN_USE);
             recovery.onFramesArrived();
         }));
         finish(cameraThread.submit(() -> {

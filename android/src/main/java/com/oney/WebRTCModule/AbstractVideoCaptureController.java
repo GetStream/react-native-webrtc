@@ -25,7 +25,7 @@ public abstract class AbstractVideoCaptureController {
     protected VideoCapturer videoCapturer;
 
     protected CapturerEventsListener capturerEventsListener;
-    private String TAG = "AbsVidCaptControl";
+    private static final String TAG = "AbsVidCaptControl";
 
     public AbstractVideoCaptureController(int width, int height, int fps) {
         this.targetWidth = width;
@@ -107,6 +107,11 @@ public abstract class AbstractVideoCaptureController {
 
     public void setCapturerEventsListener(CapturerEventsListener listener) {
         this.capturerEventsListener = listener;
+    }
+
+    @Nullable
+    public CapturerEventsListener getCapturerEventsListener() {
+        return capturerEventsListener;
     }
 
     protected abstract VideoCapturer createVideoCapturer();
