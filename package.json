@@ -1,6 +1,6 @@
 {
   "name": "@stream-io/react-native-webrtc",
-  "version": "156.0.1",
+  "version": "156.1.0-alpha.1",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/GetStream/react-native-webrtc.git"
@@ -16,6 +16,13 @@
     "webrtc"
   ],
   "react-native": "src/index.ts",
+  "swiftpmConfig": {
+    "name": "stream_react_native_webrtc"
+  },
+  "streamWebRTC": {
+    "version": "156.0.7",
+    "sha256": "76a2e7b2cb668cfd03acdb5b3f6cf69e7587665cd4d0f2214c0c0a1a28544d6b"
+  },
   "types": "lib/typescript/index.d.ts",
   "main": "lib/commonjs/index.js",
   "module": "lib/module/index.js",
@@ -34,6 +41,9 @@
     "macos",
     "cpp",
     "stream-react-native-webrtc.podspec",
+    "react-native.config.js",
+    "Package.swift",
+    "spm",
     "package.json",
     "WebRTC.xcframework.zip",
     "app.plugin.js",

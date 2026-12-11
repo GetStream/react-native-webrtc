@@ -34,6 +34,11 @@ cd ios && pod install
 xcodebuild -workspace GumTestApp.xcworkspace -scheme GumTestApp \
   -destination generic/platform=iOS \
   CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO clean build | xcpretty
+
+# iOS, Swift Package Manager (ios_spm_ci.yml): builds a throwaway copy
+# (examples/GumTestApp-spm/, gitignored) with `react-native spm`, no CocoaPods
+cd examples/GumTestApp && npm install
+cd ../.. && tools/ios-spm-build.sh Debug   # or Release
 ```
 
 ## Architecture
@@ -41,7 +46,7 @@ xcodebuild -workspace GumTestApp.xcworkspace -scheme GumTestApp \
 Three layers bridged by a single native module named `WebRTCModule`:
 
 1. **TS API surface (`src/`)** — implements the W3C WebRTC API (`RTCPeerConnection`, `MediaStream`, `MediaStreamTrack`, `mediaDevices`, `RTCDataChannel`, the `RTCRtp*` family, `RTCView`) on top of the native bridge. `src/index.ts` is the RN entry point and also exposes `registerGlobals()`, which installs these classes onto JS `global` so web-style WebRTC code runs unchanged.
-2. **iOS native (`ios/RCTWebRTC/`)** — Objective-C `WebRTCModule`, an `RCTEventEmitter`, split into categories (`WebRTCModule+RTCPeerConnection.m`, `+RTCMediaStream`, `+RTCDataChannel`, `+Transceivers`, `+RTCAudioSession`, `+RTCAudioDeviceModule`, …). The Stream-specific audio engine lives under `ios/RCTWebRTC/Utils/AudioDeviceModule/`.
+2. **iOS native (`ios/RCTWebRTC/`)** — Objective-C `WebRTCModule`, an `RCTEventEmitter`, split into categories (`WebRTCModule+RTCPeerConnection.m`, `+RTCMediaStream`, `+RTCDataChannel`, `+Transceivers`, `+RTCAudioSession`, `+RTCAudioDeviceModule`, …). The Stream-specific audio engine lives under `ios/RCTWebRTC/Utils/AudioDeviceModule/`. Under SwiftPM (root `Package.swift`) the sources split into 4 targets, since SwiftPM can't mix Swift and ObjC in one target: `RCTWebRTCSocket` (`ios/RCTWebRTCSocket/`, `SocketConnection` — the only ObjC class the Swift code uses, separate to avoid a Swift↔ObjC target cycle), `RCTWebRTCSwift` (the `.swift` files), `RCTWebRTCObjC` (the rest, flat public headers), and the umbrella `stream_react_native_webrtc` (`spm/`, re-exports all three + `WebRTC`; outside `ios/` because the podspec's `ios/**` glob would compile it). Under SwiftPM the Swift importer drops `WebRTCModule.h` members typed with a Swift class (forward-declared with `@class`), so `spm/stream_react_native_webrtc/WebRTCModule+SwiftTypes.swift` re-declares them for Swift; add a member there when the header gains one.
 3. **Android native (`android/src/main/java/com/oney/WebRTCModule/`)** — `WebRTCModule.java` and helpers, with subpackages `audio/`, `videoEffects/`, and `webrtcutils/` (selective codec encoder/decoder factories). Camera helpers live in `org/webrtc/`.
 
 ### Native event flow
@@ -56,7 +61,7 @@ Native code fires events; the JS side fans them out. `src/EventEmitter.ts` subsc
 
 These are the whole point of the fork — never replace them with upstream equivalents:
 
-- **iOS WebRTC binary**: Stream's `WebRTC.xcframework` from [`stream-video-swift-webrtc`](https://github.com/GetStream/stream-video-swift-webrtc) releases. CocoaPods trunk is read-only, so `stream-react-native-webrtc.podspec` downloads it at `pod install` (pinned version + SHA-256) into `third_party/` and vendors it. Must **not** become `WebRTC`/`GoogleWebRTC`/`JitsiWebRTC`.
+- **iOS WebRTC binary**: Stream's `WebRTC.xcframework` from [`stream-video-swift-webrtc`](https://github.com/GetStream/stream-video-swift-webrtc) releases. CocoaPods trunk is read-only, so `stream-react-native-webrtc.podspec` downloads it at `pod install` into `third_party/` and vendors it; `Package.swift` points its `WebRTC` `binaryTarget` at the same asset. Version + SHA-256 are pinned once, in `package.json` `streamWebRTC`, read by both. Must **not** become `WebRTC`/`GoogleWebRTC`/`JitsiWebRTC`; `Package.swift`'s `binaryTarget` must stay Stream's xcframework (never an SPM WebRTC package such as `WebRTC-SDK`/`StreamWebRTC`).
 - **Android WebRTC binary**: `io.getstream:stream-video-webrtc-android` in `android/build.gradle`. Must **not** become `org.webrtc:google-webrtc`.
 - **Custom audio engine**: `ios/RCTWebRTC/Utils/AudioDeviceModule/` and the TS APIs `src/AudioDeviceModule.ts` / `src/AudioDeviceModuleEvents.ts` (not present upstream).
 - **Custom voice-activity detection**: `android/.../SpeechActivityDetector.java`.
