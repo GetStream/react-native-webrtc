@@ -1,3 +1,10 @@
+## [156.0.1](https://github.com/GetStream/react-native-webrtc/compare/v156.0.0...v156.0.1) (2026-12-11)
+
+### Bug Fixes
+
+* **android:** open the camera again after another app takes it ([#82](https://github.com/GetStream/react-native-webrtc/issues/82)) ([a00b067](https://github.com/GetStream/react-native-webrtc/commit/a00b067e0bf99437077c5ab484e56f7472abe74a))
+* **ios:** skip receiver/data-channel callbacks for a disposed peer connection ([#72](https://github.com/GetStream/react-native-webrtc/issues/72)) ([4c77647](https://github.com/GetStream/react-native-webrtc/commit/4c77647bec52b0f277204e2816d001350d58467f))
+
 ## [156.0.0](https://github.com/GetStream/react-native-webrtc/compare/v145.4.3...v156.0.0) (2026-11-23)
 
 ### Features
