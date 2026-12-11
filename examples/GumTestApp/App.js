@@ -14,6 +14,17 @@ import {
 } from 'react-native';
 import { mediaDevices, RTCView } from '@stream-io/react-native-webrtc';
 
+// Logs what the JS track sees, so e2e/camera-taken-by-other-app.sh can check that the
+// mute / unmute / ended events reach JavaScript (not only the native side).
+const logTrackEvents = (track) => {
+  const log = (what) =>
+    console.log(`GumTestApp track ${what} id=${track.id} muted=${track.muted} readyState=${track.readyState}`);
+  log('started');
+  ['mute', 'unmute', 'ended'].forEach((type) => {
+    track.addEventListener(type, () => log(type));
+  });
+};
+
 const App = () => {
   const [stream, setStream] = useState(null);
   const start = async () => {
@@ -21,6 +32,7 @@ const App = () => {
     if (!stream) {
       try {
         const s = await mediaDevices.getUserMedia({ video: true });
+        logTrackEvents(s.getVideoTracks()[0]);
         setStream(s);
       } catch(e) {
         console.error(e);
@@ -35,6 +47,13 @@ const App = () => {
     }
   };
 
+  const flip = () => {
+    console.log('flip');
+    if (stream) {
+      stream.getVideoTracks()[0]._switchCamera();
+    }
+  };
+
   const clone = () => {
     console.log('clone');
     if (stream) {
@@ -42,6 +61,26 @@ const App = () => {
       const track = originalTrack.clone();
       console.log("original track id:", originalTrack.id)
       console.log("cloned track id:", track.id)
+    }
+  };
+
+  // Clones the video track and turns the clone on again when the original track is muted, that is
+  // while another app has the camera (used by the e2e script). Turning a clone on calls
+  // startCapture() on the capturer it shares with the original track, although capture already
+  // runs. An event, not a timer: React Native pauses JS timers while the app is in the background.
+  const cloneAndReenableOnMute = () => {
+    console.log('cloneAndReenableOnMute');
+    if (stream) {
+      const original = stream.getVideoTracks()[0];
+      const clone = original.clone();
+      clone.enabled = false; // the setter ignores an unchanged value, so turn it off first
+      console.log(`GumTestApp clone created id=${clone.id}`);
+      const onMute = () => {
+        original.removeEventListener('mute', onMute);
+        clone.enabled = true;
+        console.log(`GumTestApp clone re-enabled id=${clone.id}`);
+      };
+      original.addEventListener('mute', onMute);
     }
   };
 
@@ -64,8 +103,14 @@ const App = () => {
             title = "Stop"
             onPress = {stop} />
           <Button
+            title = "Flip"
+            onPress = {flip} />
+          <Button
             title = "Clone"
             onPress = {clone} />
+          <Button
+            title = "Clone and re-enable on mute"
+            onPress = {cloneAndReenableOnMute} />
         </View>
       </SafeAreaView>
     </>

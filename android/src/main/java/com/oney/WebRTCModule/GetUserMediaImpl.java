@@ -12,6 +12,7 @@ import android.os.IBinder;
 import android.util.DisplayMetrics;
 import android.util.Log;
 
+import androidx.annotation.Nullable;
 import androidx.core.util.Consumer;
 
 import com.facebook.react.bridge.Arguments;
@@ -341,6 +342,12 @@ public class GetUserMediaImpl {
     void disposeTrack(String id) {
         TrackPrivate track = tracks.remove(id);
         if (track != null) {
+            if (track.isClone()) {
+                TrackCapturerEventsEmitter emitter = capturerEventsEmitter(track);
+                if (emitter != null) {
+                    emitter.removeTrack(id);
+                }
+            }
             disposeTrackPrivate(track);
             webRTCModule.factoryRegistry.forgetTrack(id);
         }
@@ -695,7 +702,25 @@ public class GetUserMediaImpl {
         tracks.put(id, clone);
         factoryProvider.ownedTrackIds.add(id);
 
+        // The clone shares the capturer, so it gets the same mute / unmute / ended events (for
+        // example when another app takes the camera).
+        TrackCapturerEventsEmitter emitter = capturerEventsEmitter(track);
+        if (emitter != null) {
+            emitter.addTrack(id);
+        }
+
         return clonedNativeTrack;
+    }
+
+    /** The emitter that sends the events of the capturer {@code track} uses, or null if none. */
+    @Nullable
+    private static TrackCapturerEventsEmitter capturerEventsEmitter(TrackPrivate track) {
+        if (track.videoCaptureController == null) {
+            return null;
+        }
+        AbstractVideoCaptureController.CapturerEventsListener listener =
+                track.videoCaptureController.getCapturerEventsListener();
+        return listener instanceof TrackCapturerEventsEmitter ? (TrackCapturerEventsEmitter) listener : null;
     }
 
     /**
