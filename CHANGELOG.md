@@ -1,3 +1,9 @@
+## [145.4.4](https://github.com/GetStream/react-native-webrtc/compare/v145.4.3...v145.4.4) (2026-12-14)
+
+### Bug Fixes
+
+* **android:** open the camera again after another app takes it ([#82](https://github.com/GetStream/react-native-webrtc/issues/82)) ([f9c5760](https://github.com/GetStream/react-native-webrtc/commit/f9c5760de172af3520d8ad50c9bd612193b129af))
+
 ## [145.4.3](https://github.com/GetStream/react-native-webrtc/compare/v145.4.2...v145.4.3) (2026-11-18)
 
 ### Bug Fixes
