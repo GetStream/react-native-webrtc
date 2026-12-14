@@ -41,7 +41,6 @@ jobs:
           npx semantic-release
           ${{ inputs.dry_run && '--dry-run' || '' }}
 
-  # Pilot of CHA-7859: a CycloneDX SBOM on the GitHub release. It must not hold up a release yet.
   # A job of its own, so that the SBOM tool runs without the npm publishing permission.
   sbom:
     name: Attach the SBOM
@@ -67,21 +66,27 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           if [ -n "$tag" ]; then git checkout -q "$tag"; else echo "No release was tagged."; fi
 
-      - uses: ./.github/actions/setup-node
+      # Node only: the SBOM comes from package-lock.json, so nothing needs to be installed.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.release.outputs.tag != ''
+        with:
+          node-version-file: .nvmrc
 
-      - name: Generate the SBOM
+      - name: Check the version
         if: steps.release.outputs.tag != ''
         env:
           TAG: ${{ steps.release.outputs.tag }}
-        run: |
-          test "$(node -p 'require("./package.json").version')" = "${TAG#v}"
-          npx --yes @cyclonedx/cyclonedx-npm@7.0.1 --omit dev --spec-version 1.6 --mc-type library \
-            --output-file "$RUNNER_TEMP/react-native-webrtc-${TAG#v}.cdx.json"
+        run: test "$(node -p 'require("./package.json").version')" = "${TAG#v}"
+
+      - name: Generate the SBOM
+        id: sbom
+        if: steps.release.outputs.tag != ''
+        uses: GetStream/stream-actions-js/sbom@eb117bdbdfd0561e62408684c2fd37b2aacfe866 # main
 
       - name: Upload the SBOM
         if: steps.release.outputs.tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.release.outputs.tag }}
-        run: gh release upload "$TAG" "$RUNNER_TEMP/react-native-webrtc-${TAG#v}.cdx.json" --repo "$GITHUB_REPOSITORY" --clobber
+          SBOM: ${{ steps.sbom.outputs.directory }}
+        run: gh release upload "$TAG" "$SBOM"/*.cdx.json --repo "$GITHUB_REPOSITORY" --clobber
