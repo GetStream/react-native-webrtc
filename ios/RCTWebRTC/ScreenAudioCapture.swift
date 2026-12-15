@@ -5,6 +5,11 @@
 import AVFoundation
 import Foundation
 
+#if canImport(RCTWebRTCSocket)
+// Swift Package Manager: `SocketConnection` is the separate `RCTWebRTCSocket` target (see Package.swift).
+import RCTWebRTCSocket
+#endif
+
 /// A length-prefixed binary frame is used (not `CFHTTPMessage`) because audio
 /// frames are small and high-frequency: a single socket read routinely contains
 /// several whole frames plus a partial one, which a header-terminated format

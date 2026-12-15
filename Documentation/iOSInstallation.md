@@ -15,6 +15,14 @@ Set it to '12.0' or above or you'll get an error when running `pod install`.
 platform :ios, '12.0'
 ```
 
+## Swift Package Manager (React Native 0.88+)
+
+The library ships a `Package.swift`, so apps that React Native builds with Swift Package Manager
+(`npx react-native spm`) autolink it with nothing to configure. It links the same Stream `WebRTC.xcframework` as the podspec.
+Swift code keeps `import stream_react_native_webrtc`, and Objective-C keeps `#import "WebRTCModule.h"`-style imports.
+
+CocoaPods is still supported. Expo SPM builds are not covered.
+
 ## Declaring Permissions
 
 Navigate to `<ProjectFolder>/ios/<ProjectName>/` and edit `Info.plist`, add the following lines.

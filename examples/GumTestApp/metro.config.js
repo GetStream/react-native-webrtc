@@ -30,6 +30,14 @@ const blockList = modules.map(
     new RegExp(`^${escape(path.join(root, 'node_modules', m))}\\/.*$`)
 )
 
+// tools/ios-spm-build.sh leaves its SPM copy of this app at examples/GumTestApp-spm/ (with its own
+// node_modules). Metro watches the repo root, so keep it out of the module graph. The copy reuses this
+// file, so don't block it when Metro runs from inside the copy (its Release build bundles JS).
+const spmCopy = path.join(root, 'examples', 'GumTestApp-spm');
+if (path.resolve(__dirname) !== spmCopy) {
+  blockList.push(new RegExp(`^${spmCopy.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\/.*$`));
+}
+
 console.log('blockList', blockList);
 console.log('extraNodeModules', extraNodeModules);
 

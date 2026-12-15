@@ -1,0 +1,46 @@
+name: iOS SPM CI
+
+# Builds GumTestApp the way React Native 0.88+ builds an app with Swift Package Manager
+# (`react-native spm add --deintegrate`), to check that the root Package.swift compiles and links.
+# tools/ios-spm-build.sh does the work on a throwaway copy (examples/GumTestApp-spm/), so the
+# committed CocoaPods project is untouched. ios_ci.yml still covers the CocoaPods build.
+
+on:
+  push:
+    branches: [ master ]
+    paths-ignore:
+      - '**.md'
+  pull_request:
+    branches: [ master ]
+    paths-ignore:
+      - '**.md'
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  ios-spm-compile:
+    runs-on: macos-latest
+    steps:
+    - uses: actions/checkout@v6
+    - uses: ./.github/actions/setup-node
+
+    - name: Install example node modules
+      working-directory: ./examples/GumTestApp/
+      run: npm install
+
+    - name: Build iOS Example with Swift Package Manager (Release)
+      run: |
+        set -o pipefail
+        tools/ios-spm-build.sh Release 2>&1 | tee "$RUNNER_TEMP/ios-spm-build-Release.log"
+
+    - name: Upload logs
+      if: failure()
+      uses: actions/upload-artifact@v6
+      with:
+        name: ios-spm-GumTestApp-logs
+        path: |
+          ${{ runner.temp }}/ios-spm-build-Release.log
+          examples/GumTestApp-spm/ios/build/spm/Logs/Build/
+        if-no-files-found: ignore

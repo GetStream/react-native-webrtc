@@ -4,7 +4,8 @@ const pkg = require('../../package.json');
 module.exports = {
   project: {
     ios: {
-      automaticPodsInstallation: true,
+      // `tools/ios-spm-build.sh` sets GUMTESTAPP_SPM=1 to build a copy of this app with Swift Package Manager.
+      automaticPodsInstallation: process.env.GUMTESTAPP_SPM !== '1',
     },
   },
   dependencies: {

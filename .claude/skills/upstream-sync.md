@@ -144,6 +144,18 @@ These MUST NOT change during sync:
 | `SpeechActivityDetector.java` | Fork's custom VAD — untouched |
 | `AudioDeviceModule.ts`, `AudioDeviceModuleEvents.ts` | Fork's custom TS APIs — untouched |
 
+### Moved files (SwiftPM support)
+
+The fork moved some iOS files that upstream still has at the old paths:
+
+- `ios/RCTWebRTC/videoEffects/*` → flat into `ios/RCTWebRTC/` (SwiftPM consumers need `ProcessorProvider.h` etc. at the public-header root)
+- `ios/RCTWebRTC/SocketConnection.{h,m}` → `ios/RCTWebRTCSocket/SocketConnection.m` + `ios/RCTWebRTCSocket/include/SocketConnection.h` (own SwiftPM target)
+
+Apply upstream changes to those files at the new paths. Git rename detection usually handles cherry-picks;
+check conflicts manually and never let a pick re-create the old paths. New upstream `.swift` files must also be added to
+`swiftSources` in `Package.swift`; new ObjC files under `ios/RCTWebRTC/` are picked up automatically.
+Verify a sync with `tools/ios-spm-build.sh Debug` as well as the CocoaPods build.
+
 Post-sync: `grep -r "org.webrtc:google-webrtc\|webrtc-ios" --include="*.gradle" --include="*.podspec" .` must return nothing.
 
 ## Upstream refs, releases, and the GitHub banner

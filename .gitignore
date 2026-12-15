@@ -14,6 +14,10 @@ third_party/.webrtc-version
 third_party/stream-webrtc*
 examples/GumTestApp/package-lock.json
 examples/GumTestApp_macOS/package-lock.json
+# Swift Package Manager build copy made by tools/ios-spm-build.sh
+examples/GumTestApp-spm/
+# Swift Package Manager / SourceKit-LSP build output for Package.swift
+.build/
 **/.xcode.env.local
 **/PLAN.md
 *.jar
