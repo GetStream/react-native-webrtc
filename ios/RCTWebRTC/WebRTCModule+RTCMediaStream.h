@@ -1,8 +1,9 @@
+// WebRTCModule.h first: it brings in WebRTCImports.h, which settles STREAM_AUDIO_ONLY.
+#import "WebRTCModule.h"
 #if !STREAM_AUDIO_ONLY
 #import "CaptureController.h"
 #import "VideoEffectProcessor.h"
 #endif
-#import "WebRTCModule.h"
 
 @interface WebRTCModule (RTCMediaStream)
 
