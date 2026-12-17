@@ -5,7 +5,7 @@
 #import <React/RCTConvert.h>
 #import <React/RCTEventEmitter.h>
 
-#import <WebRTC/WebRTC.h>
+#import "WebRTCImports.h"
 
 static NSString *const kEventPeerConnectionSignalingStateChanged = @"peerConnectionSignalingStateChanged";
 static NSString *const kEventPeerConnectionStateChanged = @"peerConnectionStateChanged";
@@ -35,6 +35,10 @@ static NSString *const kEventAudioDeviceModuleAudioProcessingStateUpdated =
 static NSString *const kEventAudioDeviceModuleEngineError = @"audioDeviceModuleEngineError";
 static NSString *const kEventEncryptionManagerEvent = @"encryptionManagerEvent";
 
+// Rejection code for the calls the audio-only build refuses. JS surfaces it as an error whose
+// `name` is `NotSupportedError`. See Documentation/AudioOnly.md.
+static NSString *const kNotSupportedError = @"NotSupportedError";
+
 @class AudioDeviceModule;
 @class CaptureController;
 @class PeerConnectionFactoryRegistry;
@@ -47,13 +51,16 @@ static NSString *const kEventEncryptionManagerEvent = @"encryptionManagerEvent";
 
 @property(nonatomic, strong) PeerConnectionFactoryRegistry *factoryRegistry;
 @property(nonatomic, strong) RTCPeerConnectionFactory *peerConnectionFactory;
+#if !STREAM_AUDIO_ONLY
 @property(nonatomic, strong) id<RTCVideoDecoderFactory> decoderFactory;
 @property(nonatomic, strong) id<RTCVideoEncoderFactory> encoderFactory;
+#endif
 @property(nonatomic, strong) AudioDeviceModule *audioDeviceModule;
 
 @property(nonatomic, strong) NSMutableDictionary<NSNumber *, RTCPeerConnection *> *peerConnections;
 @property(nonatomic, strong) NSMutableDictionary<NSString *, RTCMediaStream *> *localStreams;
 @property(nonatomic, strong) NSMutableDictionary<NSString *, RTCMediaStreamTrack *> *localTracks;
+#if !STREAM_AUDIO_ONLY
 @property(nonatomic, strong)
     NSMutableDictionary<NSString *, RTC_OBJC_TYPE(RTCEncryptionManager) *> *encryptionManagers;
 
@@ -67,6 +74,7 @@ static NSString *const kEventEncryptionManagerEvent = @"encryptionManagerEvent";
 - (BOOL)registerCameraPreviewIfAllowed:(id<RTCCameraPreviewControl>)preview;
 
 - (void)clearActiveCameraPreview:(id<RTCCameraPreviewControl>)preview;
+#endif
 
 - (RTCMediaStream *)streamForReactTag:(NSString *)reactTag;
 

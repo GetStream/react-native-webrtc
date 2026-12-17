@@ -3,8 +3,7 @@
 #include <mach/mach_time.h>
 
 #import <ReplayKit/ReplayKit.h>
-#import <WebRTC/RTCCVPixelBuffer.h>
-#import <WebRTC/RTCVideoFrameBuffer.h>
+#import "WebRTCImports.h"
 
 #import "ScreenCapturer.h"
 #import "SocketConnection.h"

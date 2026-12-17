@@ -4,7 +4,11 @@
 
 import AVFoundation
 import CoreMedia
+#if canImport(StreamWebRTCAudioOnly)
+import StreamWebRTCAudioOnly
+#else
 import WebRTC
+#endif
 
 /// Mixes screen share audio into the WebRTC microphone capture stream via
 /// `RTCAudioCustomProcessingDelegate` — direct PCM additive mixing in the

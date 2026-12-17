@@ -1,4 +1,4 @@
-#import <WebRTC/WebRTC.h>
+#import "WebRTCImports.h"
 #import "WebRTCModule.h"
 
 NS_ASSUME_NONNULL_BEGIN

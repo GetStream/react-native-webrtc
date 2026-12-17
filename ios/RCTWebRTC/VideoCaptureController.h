@@ -1,7 +1,7 @@
 #if !TARGET_OS_TV
 
 #import <Foundation/Foundation.h>
-#import <WebRTC/RTCCameraVideoCapturer.h>
+#import "WebRTCImports.h"
 
 #import "CaptureController.h"
 

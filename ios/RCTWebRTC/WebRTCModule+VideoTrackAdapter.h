@@ -1,6 +1,5 @@
 
-#import <WebRTC/RTCPeerConnection.h>
-#import <WebRTC/RTCVideoRenderer.h>
+#import "WebRTCImports.h"
 #import "WebRTCModule.h"
 
 @interface VideoDimensionDetector : NSObject<RTCVideoRenderer>

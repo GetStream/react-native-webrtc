@@ -1,17 +1,23 @@
+#if !STREAM_AUDIO_ONLY
 #import "CaptureController.h"
 #import "VideoEffectProcessor.h"
+#endif
 #import "WebRTCModule.h"
 
 @interface WebRTCModule (RTCMediaStream)
 
+#if !STREAM_AUDIO_ONLY
 @property(nonatomic, strong) VideoEffectProcessor *videoEffectProcessor;
 
 - (RTCVideoTrack *)createVideoTrackWithCaptureController:
     (CaptureController * (^)(RTCVideoSource *))captureControllerCreator;
+#endif
 - (NSArray *)createMediaStream:(NSArray<RTCMediaStreamTrack *> *)tracks;
 
+#if !STREAM_AUDIO_ONLY
 - (void)addLocalVideoTrackDimensionDetection:(RTCVideoTrack *)videoTrack;
 - (void)removeLocalVideoTrackDimensionDetection:(RTCVideoTrack *)videoTrack;
+#endif
 
 - (RTCMediaStreamTrack *)trackForId:(nonnull NSString *)trackId pcId:(nonnull NSNumber *)pcId;
 

@@ -4,7 +4,7 @@
 #import <React/RCTBridgeModule.h>
 #import <React/RCTEventDispatcher.h>
 
-#import <WebRTC/RTCDataChannelConfiguration.h>
+#import "WebRTCImports.h"
 #import "WebRTCModule+RTCDataChannel.h"
 #import "WebRTCModule+RTCPeerConnection.h"
 

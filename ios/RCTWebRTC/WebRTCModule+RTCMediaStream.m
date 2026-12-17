@@ -1,16 +1,14 @@
 #import <objc/runtime.h>
 
-#import <WebRTC/RTCCameraVideoCapturer.h>
-#import <WebRTC/RTCMediaConstraints.h>
-#import <WebRTC/RTCMediaStreamTrack.h>
-#import <WebRTC/RTCVideoTrack.h>
-#import <WebRTC/WebRTC.h>
+#import "WebRTCImports.h"
 
-#import "RTCMediaStreamTrack+React.h"
 #import "WebRTCModule+RTCMediaStream.h"
 #import "WebRTCModule+RTCPeerConnection.h"
-#import "WebRTCModule+VideoTrackAdapter.h"
 #import "WebRTCModuleOptions.h"
+
+#if !STREAM_AUDIO_ONLY
+#import "RTCMediaStreamTrack+React.h"
+#import "WebRTCModule+VideoTrackAdapter.h"
 
 #import "InAppScreenCaptureController.h"
 #import "InAppScreenCapturer.h"
@@ -18,6 +16,7 @@
 #import "ScreenCaptureController.h"
 #import "ScreenCapturer.h"
 #import "TrackCapturerEventsEmitter.h"
+#endif
 
 // Import Swift-generated header for ScreenShareAudioMixer
 #if __has_include(<stream_react_native_webrtc/stream_react_native_webrtc-Swift.h>)
@@ -25,10 +24,13 @@
 #elif __has_include("stream_react_native_webrtc-Swift.h")
 #import "stream_react_native_webrtc-Swift.h"
 #endif
+#if !STREAM_AUDIO_ONLY
 #import "VideoCaptureController.h"
+#endif
 
 @implementation WebRTCModule (RTCMediaStream)
 
+#if !STREAM_AUDIO_ONLY
 - (VideoEffectProcessor *)videoEffectProcessor {
     return objc_getAssociatedObject(self, _cmd);
 }
@@ -37,6 +39,7 @@
     objc_setAssociatedObject(
         self, @selector(videoEffectProcessor), videoEffectProcessor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
+#endif
 
 #pragma mark - Default Media Constraints
 
@@ -97,6 +100,7 @@
     RTCAudioTrack *audioTrack = [self.peerConnectionFactory audioTrackWithSource:audioSource trackId:trackId];
     return audioTrack;
 }
+#if !STREAM_AUDIO_ONLY
 /**
  * Initializes a new {@link RTCVideoTrack} with the given capture controller
  */
@@ -121,6 +125,7 @@
     return videoTrack;
 #endif
 }
+#endif
 /**
  * Initializes a new {@link RTCMediaTrack} with the given tracks.
  *
@@ -137,26 +142,32 @@
     for (RTCMediaStreamTrack *track in tracks) {
         if ([track.kind isEqualToString:@"audio"]) {
             [mediaStream addAudioTrack:(RTCAudioTrack *)track];
-        } else if ([track.kind isEqualToString:@"video"]) {
+        }
+#if !STREAM_AUDIO_ONLY
+        else if ([track.kind isEqualToString:@"video"]) {
             [mediaStream addVideoTrack:(RTCVideoTrack *)track];
         }
+#endif
 
         NSString *trackId = track.trackId;
 
         self.localTracks[trackId] = track;
 
         NSDictionary *settings = @{};
-        if ([track.kind isEqualToString:@"video"]) {
-            RTCVideoTrack *videoTrack = (RTCVideoTrack *)track;
-            if ([videoTrack.captureController isKindOfClass:[CaptureController class]]) {
-                settings = [videoTrack.captureController getSettings];
-            }
-        } else if ([track.kind isEqualToString:@"audio"]) {
+        if ([track.kind isEqualToString:@"audio"]) {
             settings = @{
                 @"deviceId" : @"audio",
                 @"groupId" : @"",
             };
         }
+#if !STREAM_AUDIO_ONLY
+        else if ([track.kind isEqualToString:@"video"]) {
+            RTCVideoTrack *videoTrack = (RTCVideoTrack *)track;
+            if ([videoTrack.captureController isKindOfClass:[CaptureController class]]) {
+                settings = [videoTrack.captureController getSettings];
+            }
+        }
+#endif
 
         [trackInfos addObject:@{
             @"enabled" : @(track.isEnabled),
@@ -172,6 +183,7 @@
     return @[ mediaStreamId, trackInfos ];
 #endif
 }
+#if !STREAM_AUDIO_ONLY
 /**
  * Initializes a new {@link RTCVideoTrack} which satisfies the given constraints.
  */
@@ -263,6 +275,7 @@
 
     return videoTrack;
 }
+#endif
 
 RCT_EXPORT_METHOD(getDisplayMedia
                   : (NSDictionary *)constraints resolver
@@ -271,6 +284,8 @@ RCT_EXPORT_METHOD(getDisplayMedia
 #if TARGET_OS_TV
     reject(@"unsupported_platform", @"tvOS is not supported", nil);
     return;
+#elif STREAM_AUDIO_ONLY
+    reject(kNotSupportedError, @"getDisplayMedia() is not supported in the audio-only build", nil);
 #else
 
     RTCVideoTrack *videoTrack = [self createScreenCaptureVideoTrack];
@@ -315,16 +330,30 @@ RCT_EXPORT_METHOD(getUserMedia
     errorCallback(@[ @"PlatformNotSupported", @"getUserMedia is not supported on tvOS." ]);
     return;
 #else
+#if STREAM_AUDIO_ONLY
+    // Checked before any track is created, so a refused call leaves nothing behind.
+    if (constraints[@"video"]) {
+        errorCallback(@[ kNotSupportedError, @"Video is not supported in the audio-only build" ]);
+        return;
+    }
+#endif
+
     RTCAudioTrack *audioTrack = nil;
+#if !STREAM_AUDIO_ONLY
     RTCVideoTrack *videoTrack = nil;
+#else
+    RTCMediaStreamTrack *videoTrack = nil;  // Stays nil: video was refused above.
+#endif
 
     if (constraints[@"audio"]) {
         audioTrack = [self createAudioTrack:constraints];
         [self ensureAudioSessionWithRecording];
     }
+#if !STREAM_AUDIO_ONLY
     if (constraints[@"video"]) {
         videoTrack = [self createVideoTrack:constraints];
     }
+#endif
 
     if (audioTrack == nil && videoTrack == nil) {
         // Fail with DOMException with name AbortError as per:
@@ -345,26 +374,32 @@ RCT_EXPORT_METHOD(getUserMedia
     for (RTCMediaStreamTrack *track in tmp) {
         if ([track.kind isEqualToString:@"audio"]) {
             [mediaStream addAudioTrack:(RTCAudioTrack *)track];
-        } else if ([track.kind isEqualToString:@"video"]) {
+        }
+#if !STREAM_AUDIO_ONLY
+        else if ([track.kind isEqualToString:@"video"]) {
             [mediaStream addVideoTrack:(RTCVideoTrack *)track];
         }
+#endif
 
         NSString *trackId = track.trackId;
 
         self.localTracks[trackId] = track;
 
         NSDictionary *settings = @{};
-        if ([track.kind isEqualToString:@"video"]) {
-            RTCVideoTrack *videoTrack = (RTCVideoTrack *)track;
-            if ([videoTrack.captureController isKindOfClass:[CaptureController class]]) {
-                settings = [videoTrack.captureController getSettings];
-            }
-        } else if ([track.kind isEqualToString:@"audio"]) {
+        if ([track.kind isEqualToString:@"audio"]) {
             settings = @{
                 @"deviceId" : @"audio",
                 @"groupId" : @"",
             };
         }
+#if !STREAM_AUDIO_ONLY
+        else if ([track.kind isEqualToString:@"video"]) {
+            RTCVideoTrack *videoTrack = (RTCVideoTrack *)track;
+            if ([videoTrack.captureController isKindOfClass:[CaptureController class]]) {
+                settings = [videoTrack.captureController getSettings];
+            }
+        }
+#endif
 
         [tracks addObject:@{
             @"enabled" : @(track.isEnabled),
@@ -388,6 +423,8 @@ RCT_EXPORT_METHOD(enumerateDevices : (RCTResponseSenderBlock)callback) {
     callback(@[]);
 #else
     NSMutableArray *devices = [NSMutableArray array];
+#if !STREAM_AUDIO_ONLY
+    // The audio-only build cannot capture video, so it lists no cameras.
     NSMutableArray *deviceTypes = [NSMutableArray array];
     [deviceTypes addObjectsFromArray:@[
         AVCaptureDeviceTypeBuiltInWideAngleCamera,
@@ -427,6 +464,7 @@ RCT_EXPORT_METHOD(enumerateDevices : (RCTResponseSenderBlock)callback) {
             @"kind" : @"videoinput",
         }];
     }
+#endif
 
     AVCaptureDeviceDiscoverySession *audioDevicesSession =
         [AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:@[ AVCaptureDeviceTypeBuiltInMicrophone ]
@@ -451,6 +489,7 @@ RCT_EXPORT_METHOD(enumerateDevices : (RCTResponseSenderBlock)callback) {
 #endif
 }
 
+#if !STREAM_AUDIO_ONLY
 #pragma mark - Local Video Track Dimension Detection
 
 - (void)addLocalVideoTrackDimensionDetection:(RTCVideoTrack *)videoTrack {
@@ -490,6 +529,7 @@ RCT_EXPORT_METHOD(enumerateDevices : (RCTResponseSenderBlock)callback) {
         RCTLogTrace(@"[VideoTrackAdapter] Local dimension detector removed for track %@", videoTrack.trackId);
     }
 }
+#endif
 
 #pragma mark - Other stream related APIs
 
@@ -514,9 +554,12 @@ RCT_EXPORT_METHOD(mediaStreamAddTrack
 
     if ([track.kind isEqualToString:@"audio"]) {
         [mediaStream addAudioTrack:(RTCAudioTrack *)track];
-    } else if ([track.kind isEqualToString:@"video"]) {
+    }
+#if !STREAM_AUDIO_ONLY
+    else if ([track.kind isEqualToString:@"video"]) {
         [mediaStream addVideoTrack:(RTCVideoTrack *)track];
     }
+#endif
 }
 
 RCT_EXPORT_METHOD(mediaStreamRemoveTrack
@@ -535,9 +578,12 @@ RCT_EXPORT_METHOD(mediaStreamRemoveTrack
 
     if ([track.kind isEqualToString:@"audio"]) {
         [mediaStream removeAudioTrack:(RTCAudioTrack *)track];
-    } else if ([track.kind isEqualToString:@"video"]) {
+    }
+#if !STREAM_AUDIO_ONLY
+    else if ([track.kind isEqualToString:@"video"]) {
         [mediaStream removeVideoTrack:(RTCVideoTrack *)track];
     }
+#endif
 }
 
 RCT_EXPORT_METHOD(mediaStreamRelease : (nonnull NSString *)streamID) {
@@ -554,17 +600,23 @@ RCT_EXPORT_METHOD(mediaStreamTrackRelease : (nonnull NSString *)trackID) {
 
     RTCMediaStreamTrack *track = self.localTracks[trackID];
     if (track) {
+#if !STREAM_AUDIO_ONLY
         if ([track.kind isEqualToString:@"video"]) {
             // Clean up dimension detection for local video tracks
             [self removeLocalVideoTrackDimensionDetection:(RTCVideoTrack *)track];
         }
+#endif
         if (track.isEnabled) {
             track.isEnabled = NO;
         }
+#if !STREAM_AUDIO_ONLY
         [track.captureController stopCapture];
+#endif
         [self.localTracks removeObjectForKey:trackID];
+#if !STREAM_AUDIO_ONLY
         // After stopCapture, so a lobby preview can't start while the track's capture is stopping.
         [self releaseCameraClaimForTrackId:trackID];
+#endif
     }
 #endif
 }
@@ -591,7 +643,9 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(mediaStreamTrackClone : (nonnull NSString
                     }
                 }
             }
-        } else {
+        }
+#if !STREAM_AUDIO_ONLY
+        else {
             RTCVideoTrack *originalVideoTrack = (RTCVideoTrack *)originalTrack;
             RTCVideoSource *videoSource = originalVideoTrack.source;
             RTCVideoTrack *videoTrack = [self.peerConnectionFactory videoTrackWithSource:videoSource trackId:trackUUID];
@@ -612,6 +666,11 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(mediaStreamTrackClone : (nonnull NSString
                 }
             }
         }
+#else
+        else {
+            return @"";
+        }
+#endif
         return trackUUID;
     }
     return @"";
@@ -627,13 +686,17 @@ RCT_EXPORT_METHOD(mediaStreamTrackSetEnabled : (nonnull NSNumber *)pcId : (nonnu
     track.isEnabled = enabled;
 
 #if !TARGET_OS_TV
+#if !STREAM_AUDIO_ONLY
     if (track.captureController) {  // It could be a remote track!
         if (enabled) {
             [track.captureController startCapture];
         } else {
             [track.captureController stopCapture];
         }
-    } else if (pcId.intValue == -1 && [track.kind isEqualToString:@"audio"]) {
+        return;
+    }
+#endif
+    if (pcId.intValue == -1 && [track.kind isEqualToString:@"audio"]) {
         // Local microphone track. Mirror the enabled-state to the AudioDeviceModule so muting
         // engages voice-processing mute (voiceProcessingInputMuted = true) while the input node
         // keeps running.
@@ -657,6 +720,7 @@ RCT_EXPORT_METHOD(mediaStreamTrackApplyConstraints
 #else
     RTCMediaStreamTrack *track = self.localTracks[trackID];
     if (track) {
+#if !STREAM_AUDIO_ONLY
         if ([track.kind isEqualToString:@"video"]) {
             RTCVideoTrack *videoTrack = (RTCVideoTrack *)track;
             if ([videoTrack.captureController isKindOfClass:[CaptureController class]]) {
@@ -669,7 +733,9 @@ RCT_EXPORT_METHOD(mediaStreamTrackApplyConstraints
                     resolve([vcc getSettings]);
                 }
             }
-        } else {
+        } else
+#endif
+        {
             RCTLogWarn(@"mediaStreamTrackApplyConstraints() track is not video");
             reject(@"E_INVALID", @"Can't apply constraints on audio tracks", nil);
         }
@@ -691,6 +757,9 @@ RCT_EXPORT_METHOD(mediaStreamTrackSetVolume : (nonnull NSNumber *)pcId : (nonnul
 RCT_EXPORT_METHOD(mediaStreamTrackSetVideoEffects
                   : (nonnull NSString *)trackID names
                   : (nonnull NSArray<NSString *> *)names) {
+#if STREAM_AUDIO_ONLY
+    RCTLogWarn(@"mediaStreamTrackSetVideoEffects() is not supported in the audio-only build");
+#else
     RTCMediaStreamTrack *track = self.localTracks[trackID];
     if (track) {
         RTCVideoTrack *videoTrack = (RTCVideoTrack *)track;
@@ -712,6 +781,7 @@ RCT_EXPORT_METHOD(mediaStreamTrackSetVideoEffects
 
         capturer.delegate = self.videoEffectProcessor;
     }
+#endif
 }
 
 #pragma mark - Helpers
