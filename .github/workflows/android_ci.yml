@@ -13,6 +13,9 @@ permissions:
   contents: read
 
 jobs:
+  # The full package only. The audio-only package (Documentation/AudioOnly.md) gets an audio-only
+  # variant here once its Android artifact, io.getstream:stream-video-webrtc-android-audioonly,
+  # is on Maven.
   android-compile:
     runs-on: ubuntu-26.04
     steps:

@@ -1,6 +1,7 @@
 import * as base64 from 'base64-js';
 import { NativeModules, type EmitterSubscription } from 'react-native';
 
+import { assertNotAudioOnly } from './AudioOnly';
 import {
     encryptionManagerEvents,
     type RTCEncryptionEventData,
@@ -49,6 +50,8 @@ export default class RTCEncryptionManager {
     }
 
     static create(userId: string, options: RTCEncryptionManagerOptions = {}): RTCEncryptionManager {
+        assertNotAudioOnly('RTCEncryptionManager');
+
         const result: NativeResult = WebRTCModule.encryptionManagerCreate({
             userId,
             ...(options.algorithm === undefined ? {} : { algorithm: options.algorithm }),
@@ -62,6 +65,8 @@ export default class RTCEncryptionManager {
     }
 
     constructor(handle: string) {
+        assertNotAudioOnly('RTCEncryptionManager');
+
         this._handle = handle;
         this._registerEvents();
     }

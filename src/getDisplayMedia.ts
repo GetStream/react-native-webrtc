@@ -1,6 +1,7 @@
 
 import { NativeModules } from 'react-native';
 
+import { audioOnlyError, isAudioOnly } from './AudioOnly';
 import MediaStream from './MediaStream';
 import MediaStreamError from './MediaStreamError';
 
@@ -14,6 +15,10 @@ export interface Constraints {
 }
 
 export default function getDisplayMedia(constraints: Constraints = {}): Promise<MediaStream> {
+    if (isAudioOnly) {
+        return Promise.reject(audioOnlyError('getDisplayMedia()'));
+    }
+
     return new Promise((resolve, reject) => {
         WebRTCModule.getDisplayMedia(constraints).then(
             data => {

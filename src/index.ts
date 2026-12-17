@@ -1,7 +1,8 @@
 import { NativeModules, Platform } from 'react-native';
 const { WebRTCModule } = NativeModules;
 
-if (WebRTCModule === null) {
+// Missing native modules read as undefined, or as null in older React Native versions.
+if (!WebRTCModule) {
     throw new Error(`WebRTC native module not found.\n${Platform.OS === 'ios' ?
         'Try executing the "pod install" command inside your projects ios folder.' :
         'Try executing the "npm install" command inside your projects folder.'
@@ -17,6 +18,7 @@ import {
     type RecoverEngineResultKind,
 } from './AudioDeviceModule';
 import { audioDeviceModuleEvents, type EngineErrorEventData } from './AudioDeviceModuleEvents';
+import { isAudioOnly, NotSupportedError, webrtcVersion } from './AudioOnly';
 import CallFactory, {
     type CallFactoryOptions,
 } from './CallFactory';
@@ -64,10 +66,16 @@ setupNativeEvents();
 // Ensure audioDeviceModuleEvents is initialized and event listeners are registered
 audioDeviceModuleEvents.setupListeners();
 
-// Ensure encryptionManagerEvents is initialized and event listeners are registered
-encryptionManagerEvents.setupListeners();
+// Ensure encryptionManagerEvents is initialized and event listeners are registered.
+// The audio-only package has no end-to-end encryption, so it registers nothing there.
+if (!isAudioOnly) {
+    encryptionManagerEvents.setupListeners();
+}
 
 export {
+    isAudioOnly,
+    webrtcVersion,
+    NotSupportedError,
     RTCIceCandidate,
     RTCPeerConnection,
     RTCSessionDescription,
@@ -145,5 +153,7 @@ function registerGlobals(): void {
     audioDeviceModuleEvents.setupListeners();
 
     // Ensure encryptionManagerEvents is initialized and event listeners are registered
-    encryptionManagerEvents.setupListeners();
+    if (!isAudioOnly) {
+        encryptionManagerEvents.setupListeners();
+    }
 }
