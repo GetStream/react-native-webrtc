@@ -1,0 +1,123 @@
+# Audio-only build
+
+Status: **design**. This describes what the audio-only build is called, how an app or a library tells which build it runs on, and what the audio-only build refuses. The iOS, Android and JS changes are built against it.
+
+## Why
+
+Voice agents built with `@stream-io/stream-agents-react-native` need only audio. The audio-only WebRTC build is about 60–70% smaller than the full one. iOS goes from 12.9 MB to 4.2 MB, and Android from 13.4 MB to 5.2 MB per ABI.
+
+## Two packages, one source
+
+| | Full | Audio-only |
+|---|---|---|
+| npm package | `@stream-io/react-native-webrtc` | `@stream-io/react-native-webrtc-audio-only` |
+| Version | the same for both, released together from the same commit | |
+| CocoaPods pod | `stream-react-native-webrtc` | `stream-react-native-webrtc` (same name, so the two can never both be linked) |
+| iOS binary | `WebRTC.xcframework.zip` from GetStream/stream-video-swift-webrtc | `StreamWebRTCAudioOnly.xcframework.zip` from the same release |
+| iOS module | `WebRTC` | `StreamWebRTCAudioOnly` |
+| Android artifact | `io.getstream:stream-video-webrtc-android` | `io.getstream:stream-video-webrtc-android-audioonly` (not published yet) |
+| Android API | `org.webrtc.*` | `org.webrtc.*`: the same Java API, with video stubbed in JNI |
+
+Both packages are published from this repository. Only `package.json`'s `name`, and a marker that the build scripts read, tell them apart. The marker is `"streamWebRTC": { "audioOnly": true }` in `package.json`.
+
+- The podspec reads the marker to pick the binary, its SHA-256 and `STREAM_AUDIO_ONLY=1`.
+- `android/build.gradle` reads it to pick the artifact and the `includeModule` filters.
+
+### Both installed
+
+An app that has Stream Video and also adds the agents SDK ends up with both packages. The build has to fail early, with a message that says what to do.
+
+- **iOS:** CocoaPods refuses two pods with the same name. The podspec adds a message naming both packages: keep the full one.
+- **Android:** autolinking finds two libraries that declare the same Java package. Each package's Gradle file checks for the other and fails with the same message.
+
+A library that works with either, such as the agents SDK, lists both as optional peers and uses whichever is installed. An app with Stream Video keeps only the full one.
+
+## iOS: the binary
+
+Checked by unpacking `StreamWebRTCAudioOnly.xcframework.zip` from the stream-video-swift-webrtc `156.0.8` pre-release. SHA-256 `e5a25d8be01f995d131ccf2e372f6dd7478384aa502ef780311bce8a7cdadb4d`, 11,163,904 bytes.
+
+- `framework module StreamWebRTCAudioOnly`, umbrella header `StreamWebRTCAudioOnly.h`, install name `@rpath/StreamWebRTCAudioOnly.framework/StreamWebRTCAudioOnly`.
+- Slices: `ios-arm64`, `ios-arm64_x86_64-simulator` and `ios-arm64_x86_64-maccatalyst`. There is no tvOS or macOS slice, so the audio-only package supports iOS only.
+- 54 public headers. `RTCPeerConnectionFactory` keeps `init`, `initWithAudioDevice:` and `initWithAudioDeviceModuleType:…`, `audioSourceWithConstraints:`, `audioTrackWith…`, `mediaStreamWithStreamId:` and `peerConnectionWith…`. All the `video*` factory methods are gone.
+
+Of the 31 `<WebRTC/…>` headers this package imports, these 14 are **not** in the audio-only binary:
+
+`WebRTC.h` (the umbrella), `RTCCVPixelBuffer.h`, `RTCCameraVideoCapturer.h`, `RTCDataChannel.h`, `RTCDataChannelConfiguration.h`, `RTCMTLNSVideoView.h`, `RTCVideoCapturer.h`, `RTCVideoCodecInfo.h`, `RTCVideoFrame.h`, `RTCVideoFrameBuffer.h`, `RTCVideoRenderer.h`, `RTCVideoRenderingView.h`, `RTCVideoSource.h`, `RTCVideoTrack.h`.
+
+The frame-cryptor (E2EE) and logger classes are gone too. About 36 files under `ios/` use one of the removed classes, and 30 import `<WebRTC/…>` directly.
+
+### The import pattern
+
+Nothing in `ios/` names the module directly.
+
+- **Objective-C** imports one header of this package's own, `ios/RCTWebRTC/WebRTCImports.h`:
+
+  ```objc
+  #if STREAM_AUDIO_ONLY
+  #import <StreamWebRTCAudioOnly/StreamWebRTCAudioOnly.h>
+  #else
+  #import <WebRTC/WebRTC.h>
+  #endif
+  ```
+
+  Every `#import <WebRTC/RTCxxx.h>` becomes `#import "WebRTCImports.h"`. The podspec sets `STREAM_AUDIO_ONLY=1` in `GCC_PREPROCESSOR_DEFINITIONS` for the audio-only package only.
+- **Swift** files use:
+
+  ```swift
+  #if canImport(StreamWebRTCAudioOnly)
+  import StreamWebRTCAudioOnly
+  #else
+  import WebRTC
+  #endif
+  ```
+
+  The podspec also sets `STREAM_AUDIO_ONLY` in `SWIFT_ACTIVE_COMPILATION_CONDITIONS`, so video-only Swift code can use `#if !STREAM_AUDIO_ONLY`.
+- **Code that uses removed classes** sits inside `#if !STREAM_AUDIO_ONLY`. These are the video track adapter, the view managers, the capturers, screen share, data channels, encryption and video effects. Whole files are left out with the podspec's `exclude_files` where that is cleaner.
+- Code that keeps a removed **type** in a signature keeps the method and returns the error below.
+
+If the module is ever renamed, only `WebRTCImports.h`, the `canImport` lines and the podspec change.
+
+## Android
+
+The audio-only artifact keeps the whole `org.webrtc` Java API and stubs the video JNI, so the Kotlin and Java code compiles unchanged against either artifact. What differs is behaviour at runtime: video calls return `UNSUPPORTED_OPERATION` from native code. This package checks first and rejects with the error below, rather than letting a native error through. The `includeModule` filters in `android/build.gradle` (lines 35 and 42 today) name whichever artifact the marker picks.
+
+## JS: telling which build is running
+
+The native module exports two constants: `getConstants()` on iOS and Android, so they are read synchronously.
+
+| Constant | Type | Value |
+|---|---|---|
+| `isAudioOnly` | `boolean` | `true` in the audio-only package |
+| `webrtcVersion` | `string` | the WebRTC binary's version, such as `156.0.8` |
+
+`src/index.ts` exports both as named exports, `isAudioOnly` and `webrtcVersion`. The agents SDK reads them for the SFU's `ClientDetails` (`webrtcVersion`) and to choose its path.
+
+## What the audio-only package refuses
+
+Each refusal is a rejected promise or a thrown error, never a crash. It is always a `NotSupportedError`: a `DOMException`-shaped `Error` with `name === 'NotSupportedError'`, which matches what browsers throw for unsupported media. It is exported from `src/index.ts`.
+
+| Call | In the audio-only package |
+|---|---|
+| `mediaDevices.getUserMedia({ video })` with `video` set | rejects. `{ audio }` alone works |
+| `mediaDevices.getDisplayMedia()` | rejects |
+| `pc.addTransceiver('video' \| videoTrack)`, `pc.addTrack(videoTrack)` | throws |
+| `pc.createDataChannel()` | throws |
+| `setRemoteDescription` with a video m-line | rejects, as the native parser does |
+| `RTCView`, `RTCCameraPreviewView`, `ScreenCapturePickerView` | render nothing and log a warning once |
+| `RTCEncryptionManager`, `CallFactory` video options | throw |
+
+These keep working unchanged: `RTCPeerConnection` (audio), `MediaStream`, `MediaStreamTrack` (audio), `RTCRtpSender`/`Receiver`/`Transceiver` (audio), `getStats`, `RTCAudioSession`, `AudioDeviceModule`, permissions and `registerGlobals`.
+
+At start-up, `src/index.ts` must not register listeners for native modules the audio-only build doesn't have. `encryptionManagerEvents.setupListeners()` runs only when `!isAudioOnly`.
+
+## Release
+
+- Both packages are released from the same commit, with the same version.
+- semantic-release publishes `@stream-io/react-native-webrtc` as it does today. A custom publish step then sets the marker, renames the package and runs `npm publish` again.
+- Before release, both packages move to WebRTC `156.0.8`.
+- CI builds the `examples/` app once per package, on iOS and on Android.
+
+## Open
+
+- `stream-video-webrtc-android-audioonly` is not on Maven yet. It follows the audio-only changes in GetStream/webrtc (#159, #164, #161).
+- The iOS asset and module name (`StreamWebRTCAudioOnly` from stream-video-swift-webrtc) are still to be confirmed as stable.
