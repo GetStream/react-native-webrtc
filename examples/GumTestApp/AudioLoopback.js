@@ -136,7 +136,10 @@ const AudioLoopback = () => {
       forwardCandidates(receiver, sender);
       receiver.addEventListener('connectionstatechange', () => {
         log(`loopback connectionState=${receiver.connectionState}`);
-        setState(receiver.connectionState);
+        // Closing fires one last event after stop() has reset the screen; ignore it.
+        if (call.current?.receiver === receiver) {
+          setState(receiver.connectionState);
+        }
       });
       receiver.addEventListener('track', ({track}) =>
         log(`loopback remote ${track.kind} track id=${track.id}`),
