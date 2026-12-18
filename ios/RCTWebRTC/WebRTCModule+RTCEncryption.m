@@ -1,7 +1,7 @@
 #import <objc/runtime.h>
 
 #import <React/RCTLog.h>
-#import <WebRTC/WebRTC.h>
+#import "WebRTCImports.h"
 
 #import "WebRTCModule+RTCPeerConnection.h"
 #import "WebRTCModule.h"

@@ -7,7 +7,11 @@ import AVFAudio
 import AVFoundation
 import Combine
 import Foundation
+#if canImport(StreamWebRTCAudioOnly)
+import StreamWebRTCAudioOnly
+#else
 import WebRTC
+#endif
 
 /// Bridges `RTCAudioDeviceModule` callbacks to Combine-based state so the
 /// audio pipeline can stay in sync with application logic.

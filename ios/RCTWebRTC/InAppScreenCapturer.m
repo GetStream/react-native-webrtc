@@ -1,8 +1,7 @@
 #if TARGET_OS_IOS
 
 #import <ReplayKit/ReplayKit.h>
-#import <WebRTC/RTCCVPixelBuffer.h>
-#import <WebRTC/RTCVideoFrameBuffer.h>
+#import "WebRTCImports.h"
 
 #import "InAppScreenCapturer.h"
 

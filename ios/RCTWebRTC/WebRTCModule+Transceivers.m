@@ -3,9 +3,7 @@
 #import <React/RCTBridge.h>
 #import <React/RCTBridgeModule.h>
 
-#import <WebRTC/RTCRtpCodecCapability.h>
-#import <WebRTC/RTCRtpReceiver.h>
-#import <WebRTC/RTCRtpSender.h>
+#import "WebRTCImports.h"
 
 #import "SerializeUtils.h"
 #import "WebRTCModule.h"

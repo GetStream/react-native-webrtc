@@ -1,7 +1,7 @@
 
 #import "DataChannelWrapper.h"
 
-#import <WebRTC/RTCDataChannel.h>
+#import "WebRTCImports.h"
 
 @interface DataChannelWrapper ()<RTCDataChannelDelegate>
 @end

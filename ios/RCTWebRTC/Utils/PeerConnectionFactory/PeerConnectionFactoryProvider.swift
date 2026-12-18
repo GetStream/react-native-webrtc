@@ -3,14 +3,18 @@
 //
 
 import Foundation
+#if canImport(StreamWebRTCAudioOnly)
+import StreamWebRTCAudioOnly
+#else
 import WebRTC
+#endif
 
 /// Owns one `RTCPeerConnectionFactory` and the AudioDeviceModule it is built with, identified by a
 /// stable `factoryId`. The ADM type (`.audioEngine`) and the `bypassVoiceProcessing` flag are fixed
 /// at construction, so each call gets its own factory built with the audio profile it needs.
 ///
-/// The encoder/decoder factories and the audio-processing module are created once by `WebRTCModule`
-/// and passed in; this class only owns the factory lifecycle and the profile-driven build settings.
+/// The encoder/decoder factories (full build only) and the audio-processing module are created once
+/// by `WebRTCModule` and passed in; this class only owns the factory lifecycle and the profile-driven build settings.
 @objc public final class PeerConnectionFactoryProvider: NSObject {
 
     @objc public let factoryId: String
@@ -33,6 +37,37 @@ import WebRTC
         super.init()
     }
 
+    #if STREAM_AUDIO_ONLY
+    /// Audio-only build: the factory has no video encoder or decoder factories.
+    @objc public static func build(
+        withId factoryId: String,
+        bypassVoiceProcessing: Bool,
+        audioProcessingModule: RTCAudioProcessingModule?,
+        audioDevice: RTCAudioDevice?,
+        audioDeviceModuleObserver: RTCAudioDeviceModuleDelegate
+    ) -> PeerConnectionFactoryProvider {
+        let factory: RTCPeerConnectionFactory
+        if let audioProcessingModule = audioProcessingModule {
+            factory = RTCPeerConnectionFactory(
+                audioDeviceModuleType: .audioEngine,
+                bypassVoiceProcessing: bypassVoiceProcessing,
+                audioProcessingModule: audioProcessingModule
+            )
+        } else if let audioDevice = audioDevice {
+            factory = RTCPeerConnectionFactory(audioDevice: audioDevice)
+        } else {
+            factory = RTCPeerConnectionFactory(
+                audioDeviceModuleType: .audioEngine,
+                bypassVoiceProcessing: bypassVoiceProcessing,
+                audioProcessingModule: nil
+            )
+        }
+        return make(factoryId: factoryId,
+                    factory: factory,
+                    bypassVoiceProcessing: bypassVoiceProcessing,
+                    audioDeviceModuleObserver: audioDeviceModuleObserver)
+    }
+    #else
     @objc public static func build(
         withId factoryId: String,
         bypassVoiceProcessing: Bool,
@@ -68,6 +103,19 @@ import WebRTC
         }
         factory.frameBufferPolicy = .copyToNV12
 
+        return make(factoryId: factoryId,
+                    factory: factory,
+                    bypassVoiceProcessing: bypassVoiceProcessing,
+                    audioDeviceModuleObserver: audioDeviceModuleObserver)
+    }
+    #endif
+
+    private static func make(
+        factoryId: String,
+        factory: RTCPeerConnectionFactory,
+        bypassVoiceProcessing: Bool,
+        audioDeviceModuleObserver: RTCAudioDeviceModuleDelegate
+    ) -> PeerConnectionFactoryProvider {
         let audioDeviceModule = AudioDeviceModule(
             source: factory.audioDeviceModule,
             delegateObserver: audioDeviceModuleObserver

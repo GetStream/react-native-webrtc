@@ -8,8 +8,7 @@
 #import <React/RCTEventDispatcher.h>
 #import <React/RCTLog.h>
 
-#import <WebRTC/RTCAudioRenderer.h>
-#import <WebRTC/RTCAudioTrack.h>
+#import "WebRTCImports.h"
 
 #import "WebRTCModule+AudioTrackAdapter.h"
 #import "WebRTCModule+RTCPeerConnection.h"

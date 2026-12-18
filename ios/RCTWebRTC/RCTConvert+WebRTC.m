@@ -1,9 +1,6 @@
 #import <React/RCTLog.h>
-#import <WebRTC/RTCCertificate.h>
-#import <WebRTC/RTCDataChannelConfiguration.h>
-#import <WebRTC/RTCIceServer.h>
-#import <WebRTC/RTCSessionDescription.h>
 #import "RCTConvert+WebRTC.h"
+#import "WebRTCImports.h"
 
 #import "WebRTCModule+RTCPeerConnection.h"
 
@@ -197,6 +194,7 @@
     return config;
 }
 
+#if !STREAM_AUDIO_ONLY
 + (RTCDataChannelConfiguration *)RTCDataChannelConfiguration:(id)json {
     if (!json) {
         return nil;
@@ -224,5 +222,6 @@
     }
     return nil;
 }
+#endif
 
 @end

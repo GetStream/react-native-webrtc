@@ -1,5 +1,4 @@
-#import <WebRTC/RTCVideoCapturer.h>
-#import <WebRTC/RTCVideoFrame.h>
+#import "WebRTCImports.h"
 
 @protocol VideoFrameProcessorDelegate
 

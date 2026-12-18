@@ -3,7 +3,11 @@
 //
 
 import Foundation
+#if canImport(StreamWebRTCAudioOnly)
+import StreamWebRTCAudioOnly
+#else
 import WebRTC
+#endif
 
 public typealias PeerConnectionFactoryBuilder = (_ factoryId: String, _ bypassVoiceProcessing: Bool)
     -> PeerConnectionFactoryProvider

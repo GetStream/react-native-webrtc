@@ -19,8 +19,10 @@
     if (self = [super init]) {
         self.audioDevice = nil;
         self.fieldTrials = nil;
+#if !STREAM_AUDIO_ONLY
         self.videoEncoderFactory = nil;
         self.videoDecoderFactory = nil;
+#endif
         self.loggingSeverity = RTCLoggingSeverityNone;
         self.defaultTrackVolume = 1.0;
     }

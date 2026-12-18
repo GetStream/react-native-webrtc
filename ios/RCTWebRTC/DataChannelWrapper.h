@@ -1,5 +1,5 @@
 #import <Foundation/Foundation.h>
-#import <WebRTC/RTCDataChannel.h>
+#import "WebRTCImports.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
