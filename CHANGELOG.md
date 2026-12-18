@@ -1,3 +1,9 @@
+## [145.4.5](https://github.com/GetStream/react-native-webrtc/compare/v145.4.4...v145.4.5) (2026-12-18)
+
+### Bug Fixes
+
+* **ios:** prevent ADM calls racing call factory dispose ([#95](https://github.com/GetStream/react-native-webrtc/issues/95)) ([#97](https://github.com/GetStream/react-native-webrtc/issues/97)) ([b3b2543](https://github.com/GetStream/react-native-webrtc/commit/b3b2543ff8ffe934fe5884824d0911d557884822))
+
 ## [145.4.4](https://github.com/GetStream/react-native-webrtc/compare/v145.4.3...v145.4.4) (2026-12-14)
 
 ### Bug Fixes
