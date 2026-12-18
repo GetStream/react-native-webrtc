@@ -36,10 +36,10 @@ A library that works with either, such as the agents SDK, lists both as optional
 
 ## iOS: the binary
 
-Checked by unpacking `StreamWebRTCAudioOnly.xcframework.zip` from the stream-video-swift-webrtc `156.0.8` pre-release. SHA-256 `e5a25d8be01f995d131ccf2e372f6dd7478384aa502ef780311bce8a7cdadb4d`, 11,163,904 bytes.
+Checked by unpacking `StreamWebRTCAudioOnly.xcframework.zip` from the stream-video-swift-webrtc `156.0.10` release. SHA-256 `fd1dcbdde06009c722e563c987269898bcba4cb0ee69c09939e6ca4b0a7f6acc`, 15,311,832 bytes. The `ios-arm64` binary is 4,189,672 bytes, against 12,963,288 for the full `WebRTC.xcframework` of the same release.
 
 - `framework module StreamWebRTCAudioOnly`, umbrella header `StreamWebRTCAudioOnly.h`, install name `@rpath/StreamWebRTCAudioOnly.framework/StreamWebRTCAudioOnly`.
-- Slices: `ios-arm64`, `ios-arm64_x86_64-simulator` and `ios-arm64_x86_64-maccatalyst`. There is no tvOS or macOS slice, so the audio-only package supports iOS only.
+- Slices: `ios-arm64`, `ios-arm64_x86_64-simulator`, `ios-arm64_x86_64-maccatalyst` and, since `156.0.10`, `macos-arm64_x86_64`. There is no tvOS slice. The audio-only package supports iOS only.
 - 54 public headers. `RTCPeerConnectionFactory` keeps `init`, `initWithAudioDevice:` and `initWithAudioDeviceModuleType:…`, `audioSourceWithConstraints:`, `audioTrackWith…`, `mediaStreamWithStreamId:` and `peerConnectionWith…`. All the `video*` factory methods are gone.
 
 Of the 31 `<WebRTC/…>` headers this package imports, these 14 are **not** in the audio-only binary:
@@ -133,7 +133,7 @@ At start-up, `src/index.ts` must not register listeners for native modules the a
 - Every release run, dry runs included, first packs the audio-only package (`verifyConditionsCmd`), so a broken variant stops the release before anything is published.
 - If the full package is published and the audio-only publish fails, rerun it from the release tag with `node tools/audio-only-package.mjs publish <channel>` (empty channel for `latest`).
 - To see what would be published: `npm pack --dry-run` for the full package, `node tools/audio-only-package.mjs run -- npm pack --dry-run` for the audio-only one.
-- Before release, both packages move to WebRTC `156.0.8`.
+- On iOS both packages use WebRTC `156.0.10`. Android stays on `156.0.7` (full) until `156.0.10` is on Stream's Maven repo.
 - CI builds the `examples/` app once per package: iOS for both, Android for the full package only until the audio-only Android artifact is published. `tools/audio-only-package.mjs apply` turns the checkout into the audio-only package, and the example app then shows an audio loopback call (`examples/GumTestApp/AudioLoopback.js`) instead of the camera.
 
 ## Open

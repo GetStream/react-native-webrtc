@@ -36,15 +36,16 @@ end
 # Each variant has its own framework directory and stamp, so switching variants never reuses
 # the other's binary.
 if audio_only
-  # Audio-only binary: module `StreamWebRTCAudioOnly`, iOS slices only (no tvOS or macOS).
-  webrtc_version   = '156.0.8'
-  webrtc_sha256    = 'e5a25d8be01f995d131ccf2e372f6dd7478384aa502ef780311bce8a7cdadb4d'
+  # Audio-only binary: module `StreamWebRTCAudioOnly`. It has a macOS slice but no tvOS one;
+  # this package uses it on iOS only.
+  webrtc_version   = '156.0.10'
+  webrtc_sha256    = 'fd1dcbdde06009c722e563c987269898bcba4cb0ee69c09939e6ca4b0a7f6acc'
   webrtc_name      = 'StreamWebRTCAudioOnly.xcframework'
   webrtc_dir       = File.join(__dir__, 'third_party', 'stream-webrtc-audio-only')
   webrtc_stamp     = File.join(webrtc_dir, '.webrtc-version')
 else
-  webrtc_version   = '156.0.7'
-  webrtc_sha256    = '76a2e7b2cb668cfd03acdb5b3f6cf69e7587665cd4d0f2214c0c0a1a28544d6b'
+  webrtc_version   = '156.0.10'
+  webrtc_sha256    = '4c0d37cd58c505439a1d6e34bcc8120b2ab42f91a8006d89ca5ee9c98c667dbb'
   webrtc_name      = 'WebRTC.xcframework'
   webrtc_dir       = File.join(__dir__, 'third_party')
   webrtc_stamp     = File.join(webrtc_dir, '.webrtc-version')
