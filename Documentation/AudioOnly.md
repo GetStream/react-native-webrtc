@@ -139,5 +139,4 @@ At start-up, `src/index.ts` must not register listeners for native modules the a
 
 ## Open
 
-- `stream-video-webrtc-android-audioonly` is not on Maven yet. It follows the audio-only changes in GetStream/webrtc (#159, #164, #161).
 - The iOS asset and module name (`StreamWebRTCAudioOnly` from stream-video-swift-webrtc) are still to be confirmed as stable.
