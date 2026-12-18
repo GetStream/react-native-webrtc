@@ -24,7 +24,7 @@ const constants = readNativeConstants();
 export const isAudioOnly: boolean = constants.isAudioOnly === true;
 
 /**
- * The version of the WebRTC binary this package was built against, such as `156.0.8`. Empty when the
+ * The version of the WebRTC binary this package was built against, such as `156.0.10`. Empty when the
  * native module does not report one.
  */
 export const webrtcVersion: string = typeof constants.webrtcVersion === 'string' ? constants.webrtcVersion : '';

@@ -15,7 +15,7 @@ Voice agents built with `@stream-io/stream-agents-react-native` need only audio.
 | CocoaPods pod | `stream-react-native-webrtc` | `stream-react-native-webrtc` (same name, so the two can never both be linked) |
 | iOS binary | `WebRTC.xcframework.zip` from GetStream/stream-video-swift-webrtc | `StreamWebRTCAudioOnly.xcframework.zip` from the same release |
 | iOS module | `WebRTC` | `StreamWebRTCAudioOnly` |
-| Android artifact | `io.getstream:stream-video-webrtc-android` | `io.getstream:stream-video-webrtc-android-audioonly` (not published yet) |
+| Android artifact | `io.getstream:stream-video-webrtc-android` | `io.getstream:stream-video-webrtc-android-audioonly` |
 | Android API | `org.webrtc.*` | `org.webrtc.*`: the same Java API, with video stubbed in JNI |
 
 Both packages are published from this repository. Only `package.json`'s `name`, and a marker that the build scripts read, tell them apart. The marker is `"streamWebRTC": { "audioOnly": true }` in `package.json`.
@@ -90,7 +90,7 @@ The native module exports two constants: `getConstants()` on iOS and Android, so
 | Constant | Type | Value |
 |---|---|---|
 | `isAudioOnly` | `boolean` | `true` in the audio-only package |
-| `webrtcVersion` | `string` | the WebRTC binary's version, such as `156.0.8` |
+| `webrtcVersion` | `string` | the WebRTC binary's version, such as `156.0.10` |
 
 `src/index.ts` exports both as named exports, `isAudioOnly` and `webrtcVersion`. The agents SDK reads them for the SFU's `ClientDetails` (`webrtcVersion`) and to choose its path.
 
@@ -134,8 +134,8 @@ At start-up, `src/index.ts` must not register listeners for native modules the a
 - Before anything is published, `node tools/audio-only-package.mjs verify` checks that the Android WebRTC artifact `android/build.gradle` pins for each package is on Stream's Maven repositories, and stops the release otherwise: neither package goes out while one of them can't build on Android.
 - If the full package is published and the audio-only publish fails, rerun it from the release tag with `node tools/audio-only-package.mjs publish <channel>` (empty channel for `latest`).
 - To see what would be published: `npm pack --dry-run` for the full package, `node tools/audio-only-package.mjs run -- npm pack --dry-run` for the audio-only one.
-- On iOS both packages use WebRTC `156.0.10`. Android stays on `156.0.7` (full) until `156.0.10` is on Stream's Maven repo.
-- CI builds the `examples/` app once per package: iOS for both, Android for the full package only until the audio-only Android artifact is published. `tools/audio-only-package.mjs apply` turns the checkout into the audio-only package, and the example app then shows an audio loopback call (`examples/GumTestApp/AudioLoopback.js`) instead of the camera.
+- Both packages use WebRTC `156.0.10`, on iOS and Android.
+- CI builds the `examples/` app once per package: iOS and Android, for both. `tools/audio-only-package.mjs apply` turns the checkout into the audio-only package, and the example app then shows an audio loopback call (`examples/GumTestApp/AudioLoopback.js`) instead of the camera.
 
 ## Open
 
