@@ -12,7 +12,8 @@ import {
   View,
   StatusBar,
 } from 'react-native';
-import { mediaDevices, RTCView } from '@stream-io/react-native-webrtc';
+import { isAudioOnly, mediaDevices, RTCView } from '@stream-io/react-native-webrtc';
+import AudioLoopback from './AudioLoopback';
 
 // Logs what the JS track sees, so e2e/camera-taken-by-other-app.sh can check that the
 // mute / unmute / ended events reach JavaScript (not only the native side).
@@ -134,4 +135,5 @@ const styles = StyleSheet.create({
   },
 });
 
-export default App;
+// The audio-only package has no camera, so it gets the audio loopback call instead.
+export default isAudioOnly ? AudioLoopback : App;

@@ -92,6 +92,12 @@ The native module exports two constants: `getConstants()` on iOS and Android, so
 
 `src/index.ts` exports both as named exports, `isAudioOnly` and `webrtcVersion`. The agents SDK reads them for the SFU's `ClientDetails` (`webrtcVersion`) and to choose its path.
 
+```ts
+import { isAudioOnly, webrtcVersion } from '@stream-io/react-native-webrtc-audio-only';
+```
+
+Both packages export the same names, so code written for one compiles against the other. When the native module reports no constants, `isAudioOnly` is `false` and `webrtcVersion` is `''`. Both are read once, when the package loads (`src/AudioOnly.ts`).
+
 ## What the audio-only package refuses
 
 Each refusal is a rejected promise or a thrown error, never a crash. It is always a `NotSupportedError`: a `DOMException`-shaped `Error` with `name === 'NotSupportedError'`, which matches what browsers throw for unsupported media. It is exported from `src/index.ts`.
@@ -106,6 +112,14 @@ Each refusal is a rejected promise or a thrown error, never a crash. It is alway
 | `RTCView`, `RTCCameraPreviewView`, `ScreenCapturePickerView` | render nothing and log a warning once |
 | `RTCEncryptionManager`, `CallFactory` video options | throw |
 
+The JS layer refuses before it calls native code, because the audio-only native module leaves out the data-channel, encryption and view-manager methods entirely: calling one would fail with `undefined is not a function`. More precisely:
+
+- `getUserMedia` rejects when `video` is truthy, before it asks for any permission.
+- `addTrack` and `addTransceiver` throw for any kind other than `audio`.
+- The three views never call `requireNativeComponent`, so nothing looks up a view manager that isn't there.
+- `RTCEncryptionManager.isSupported()` returns `false`; `RTCEncryptionManager.create()`, its constructor and `encryptionManagerEvents.addEncryptionManagerEventListener()` throw.
+- `CallFactory` has no video options today (only `bypassVoiceProcessing` and `stereoInputEnabled`), so nothing in it refuses yet. A video option added later must throw in the audio-only package.
+
 These keep working unchanged: `RTCPeerConnection` (audio), `MediaStream`, `MediaStreamTrack` (audio), `RTCRtpSender`/`Receiver`/`Transceiver` (audio), `getStats`, `RTCAudioSession`, `AudioDeviceModule`, permissions and `registerGlobals`.
 
 At start-up, `src/index.ts` must not register listeners for native modules the audio-only build doesn't have. `encryptionManagerEvents.setupListeners()` runs only when `!isAudioOnly`.
@@ -113,9 +127,12 @@ At start-up, `src/index.ts` must not register listeners for native modules the a
 ## Release
 
 - Both packages are released from the same commit, with the same version.
-- semantic-release publishes `@stream-io/react-native-webrtc` as it does today. A custom publish step then sets the marker, renames the package and runs `npm publish` again.
+- semantic-release publishes `@stream-io/react-native-webrtc` as it does today. `@semantic-release/exec` then runs `node tools/audio-only-package.mjs publish <channel>`, which sets the marker, renames the package, runs `npm publish --access public` with the same dist-tag, and restores `package.json`. Auth is npm Trusted Publishing, as for the full package, so `@stream-io/react-native-webrtc-audio-only` needs this repository's Release workflow set up as its trusted publisher on npmjs.com.
+- Every release run, dry runs included, first packs the audio-only package (`verifyConditionsCmd`), so a broken variant stops the release before anything is published.
+- If the full package is published and the audio-only publish fails, rerun it from the release tag with `node tools/audio-only-package.mjs publish <channel>` (empty channel for `latest`).
+- To see what would be published: `npm pack --dry-run` for the full package, `node tools/audio-only-package.mjs run -- npm pack --dry-run` for the audio-only one.
 - Before release, both packages move to WebRTC `156.0.8`.
-- CI builds the `examples/` app once per package, on iOS and on Android.
+- CI builds the `examples/` app once per package: iOS for both, Android for the full package only until the audio-only Android artifact is published. `tools/audio-only-package.mjs apply` turns the checkout into the audio-only package, and the example app then shows an audio loopback call (`examples/GumTestApp/AudioLoopback.js`) instead of the camera.
 
 ## Open
 

@@ -1,5 +1,6 @@
 import { NativeModules } from 'react-native';
 
+import { assertNotAudioOnly, audioOnlyError, isAudioOnly } from './AudioOnly';
 import { addListener, removeListener } from './EventEmitter';
 import Logger from './Logger';
 import MediaStream from './MediaStream';
@@ -517,6 +518,10 @@ export default class RTCPeerConnection extends EventTarget<RTCPeerConnectionEven
             throw new Error('Track already exists in a sender');
         }
 
+        if (isAudioOnly && track.kind !== 'audio') {
+            throw audioOnlyError(`addTrack() with a ${track.kind} track`);
+        }
+
         const streamIds = streams.map(s => s.id);
         const result = WebRTCModule.peerConnectionAddTrack(this._pcId, track.id, { streamIds });
 
@@ -564,6 +569,12 @@ export default class RTCPeerConnection extends EventTarget<RTCPeerConnectionEven
 
     addTransceiver(source: 'audio' | 'video' | MediaStreamTrack, init): RTCRtpTransceiver {
         log.debug(`${this._pcId} addTransceiver`);
+
+        const kind = typeof source === 'string' ? source : source.kind;
+
+        if (isAudioOnly && kind !== 'audio') {
+            throw audioOnlyError(`addTransceiver() with ${kind}`);
+        }
 
         let src = {};
 
@@ -912,6 +923,8 @@ export default class RTCPeerConnection extends EventTarget<RTCPeerConnectionEven
      * instance such as id
      */
     createDataChannel(label: string, dataChannelDict?: RTCDataChannelInit): RTCDataChannel {
+        assertNotAudioOnly('createDataChannel()');
+
         if (arguments.length === 0) {
             throw new TypeError('1 argument required, but 0 present');
         }
