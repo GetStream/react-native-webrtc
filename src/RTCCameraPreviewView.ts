@@ -1,4 +1,6 @@
-import { requireNativeComponent, ViewProps } from 'react-native';
+import { HostComponent, requireNativeComponent, ViewProps } from 'react-native';
+
+import { isAudioOnly, unsupportedView } from './AudioOnly';
 
 /**
  * A WebRTC-free camera preview.
@@ -74,6 +76,7 @@ interface RTCCameraPreviewViewProps extends ViewProps {
   captureHeight?: number;
 }
 
-export default requireNativeComponent<RTCCameraPreviewViewProps>(
-    'RTCCameraPreviewView',
-);
+// The audio-only package has no camera preview view manager, so it must not look one up.
+export default isAudioOnly ?
+    unsupportedView<HostComponent<RTCCameraPreviewViewProps>>('RTCCameraPreviewView') :
+    requireNativeComponent<RTCCameraPreviewViewProps>('RTCCameraPreviewView');

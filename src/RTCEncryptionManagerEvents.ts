@@ -1,5 +1,7 @@
 import { NativeEventEmitter, NativeModules } from 'react-native';
 
+import { assertNotAudioOnly, isAudioOnly } from './AudioOnly';
+
 const { WebRTCModule } = NativeModules;
 
 /**
@@ -80,7 +82,8 @@ class RTCEncryptionManagerEventEmitter {
             return;
         }
 
-        if (WebRTCModule) {
+        // The audio-only package has no end-to-end encryption, so there is nothing to listen to.
+        if (WebRTCModule && !isAudioOnly) {
             this.eventEmitter = new NativeEventEmitter(WebRTCModule);
         }
     }
@@ -89,6 +92,8 @@ class RTCEncryptionManagerEventEmitter {
      * Subscribe to every `e2ee.*` event of every manager. Consumers filter by `managerId`.
      */
     addEncryptionManagerEventListener(listener: (data: RTCEncryptionEventData) => void) {
+        assertNotAudioOnly('RTCEncryptionManager');
+
         if (!this.eventEmitter) {
             throw new Error('RTCEncryptionManagerEvents: native module not available');
         }

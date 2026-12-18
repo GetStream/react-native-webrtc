@@ -200,7 +200,8 @@ public class GetUserMediaImpl {
 
     ReadableArray enumerateDevices() {
         WritableArray array = Arguments.createArray();
-        String[] devices = getCameraEnumerator().getDeviceNames();
+        // The audio-only build lists no cameras, and never creates a camera enumerator.
+        String[] devices = WebRTCModule.AUDIO_ONLY ? new String[0] : getCameraEnumerator().getDeviceNames();
 
         for (int i = 0; i < devices.length; ++i) {
             String deviceName = devices[i];
@@ -248,6 +249,13 @@ public class GetUserMediaImpl {
             final ReadableMap constraints,
             final Callback successCallback,
             final Callback errorCallback) {
+        if (WebRTCModule.AUDIO_ONLY && constraints.hasKey("video")) {
+            // Refuse before creating any track, so a mixed request leaves no audio track behind.
+            errorCallback.invoke(
+                    WebRTCModule.NOT_SUPPORTED_ERROR, WebRTCModule.notSupportedMessage("getUserMedia() with video"));
+            return;
+        }
+
         final PeerConnectionFactoryProvider factoryProvider = webRTCModule.factoryRegistry.getOrCreateDefault();
         AudioTrack audioTrack = null;
         VideoTrack videoTrack = null;

@@ -1,13 +1,15 @@
 #import <Foundation/Foundation.h>
-#import <WebRTC/WebRTC.h>
+#import "WebRTCImports.h"
 
 @class InAppScreenCapturer;
 NS_ASSUME_NONNULL_BEGIN
 
 @interface WebRTCModuleOptions : NSObject
 
+#if !STREAM_AUDIO_ONLY
 @property(nonatomic, strong, nullable) id<RTCVideoDecoderFactory> videoDecoderFactory;
 @property(nonatomic, strong, nullable) id<RTCVideoEncoderFactory> videoEncoderFactory;
+#endif
 @property(nonatomic, strong, nullable) id<RTCAudioDevice> audioDevice;
 @property(nonatomic, strong, nullable) id<RTCAudioProcessingModule> audioProcessingModule;
 

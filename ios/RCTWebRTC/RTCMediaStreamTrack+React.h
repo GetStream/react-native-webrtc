@@ -1,5 +1,5 @@
 
-#import <WebRTC/RTCMediaStreamTrack.h>
+#import "WebRTCImports.h"
 
 @class CaptureController;
 

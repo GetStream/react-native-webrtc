@@ -41,9 +41,11 @@ class PeerConnectionFactoryProvider {
     static final class BuildOptions {
         @NonNull
         Context context;
-        @NonNull
+        /** Null in the audio-only build, which builds the factory without video codecs. */
+        @Nullable
         VideoEncoderFactory videoEncoderFactory;
-        @NonNull
+        /** Null in the audio-only build, which builds the factory without video codecs. */
+        @Nullable
         VideoDecoderFactory videoDecoderFactory;
         @Nullable
         AudioProcessingFactory audioProcessingFactory;
@@ -102,10 +104,14 @@ class PeerConnectionFactoryProvider {
                 + " stereoInputEnabled=" + options.stereoInputEnabled);
 
         AudioDeviceModule adm = buildAudioDeviceModule(options);
-        PeerConnectionFactory.Builder pcFactoryBuilder = PeerConnectionFactory.builder()
-                                                                 .setAudioDeviceModule(adm)
-                                                                 .setVideoEncoderFactory(options.videoEncoderFactory)
-                                                                 .setVideoDecoderFactory(options.videoDecoderFactory);
+        PeerConnectionFactory.Builder pcFactoryBuilder = PeerConnectionFactory.builder().setAudioDeviceModule(adm);
+
+        if (options.videoEncoderFactory != null) {
+            pcFactoryBuilder.setVideoEncoderFactory(options.videoEncoderFactory);
+        }
+        if (options.videoDecoderFactory != null) {
+            pcFactoryBuilder.setVideoDecoderFactory(options.videoDecoderFactory);
+        }
 
         if (options.audioProcessingFactory != null) {
             pcFactoryBuilder.setAudioProcessingFactory(options.audioProcessingFactory);

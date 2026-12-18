@@ -1,4 +1,6 @@
-import { requireNativeComponent, ViewProps } from 'react-native';
+import { HostComponent, requireNativeComponent, ViewProps } from 'react-native';
+
+import { isAudioOnly, unsupportedView } from './AudioOnly';
 
 /**
  * Native prop validation was removed from RN in:
@@ -61,4 +63,7 @@ interface RTCVideoViewProps extends ViewProps {
   zOrder?: number;
 }
 
-export default requireNativeComponent<RTCVideoViewProps>('RTCVideoView');
+// The audio-only package has no video view manager, so it must not look one up.
+export default isAudioOnly ?
+    unsupportedView<HostComponent<RTCVideoViewProps>>('RTCView') :
+    requireNativeComponent<RTCVideoViewProps>('RTCVideoView');

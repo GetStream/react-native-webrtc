@@ -2,6 +2,7 @@
 import { NativeModules } from 'react-native';
 
 
+import { audioOnlyError, isAudioOnly } from './AudioOnly';
 import { MediaTrackConstraints } from './Constraints';
 import MediaStream from './MediaStream';
 import MediaStreamError from './MediaStreamError';
@@ -28,6 +29,10 @@ export default function getUserMedia(constraints: Constraints = {}): Promise<Med
         (typeof constraints.video === 'undefined' || !constraints.video)
     ) {
         return Promise.reject(new TypeError('audio and/or video is required'));
+    }
+
+    if (isAudioOnly && constraints.video) {
+        return Promise.reject(audioOnlyError('getUserMedia() with video'));
     }
 
     // Normalize constraints.

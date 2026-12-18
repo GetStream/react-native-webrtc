@@ -23,6 +23,13 @@
     ["@semantic-release/changelog", { "changelogFile": "CHANGELOG.md" }],
     "@semantic-release/npm",
     [
+      "@semantic-release/exec",
+      {
+        "verifyConditionsCmd": "node tools/audio-only-package.mjs verify && node tools/audio-only-package.mjs run -- npm pack --dry-run",
+        "publishCmd": "node tools/audio-only-package.mjs publish \"${nextRelease.channel || ''}\""
+      }
+    ],
+    [
       "@semantic-release/git",
       {
         "assets": ["CHANGELOG.md", "package.json", "package-lock.json"],
