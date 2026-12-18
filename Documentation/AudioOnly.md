@@ -30,6 +30,8 @@ An app that has Stream Video and also adds the agents SDK ends up with both pack
 - **iOS:** CocoaPods refuses two pods with the same name. The podspec adds a message naming both packages: keep the full one.
 - **Android:** autolinking finds two libraries that declare the same Java package. Each package's Gradle file checks for the other and fails with the same message.
 
+The rule is the same on both platforms: the other package installed beside this one in `node_modules` fails the build, even where `react-native.config.js` turns off its autolinking for that platform. So an app can't take the audio-only package on one platform and the full one on the other. JS would still find both, and the native module it talks to would be the one built for the other package.
+
 A library that works with either, such as the agents SDK, lists both as optional peers and uses whichever is installed. An app with Stream Video keeps only the full one.
 
 ## iOS: the binary

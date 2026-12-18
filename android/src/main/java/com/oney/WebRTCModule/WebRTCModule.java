@@ -41,6 +41,22 @@ import java.util.concurrent.ExecutionException;
 public class WebRTCModule extends ReactContextBaseJavaModule {
     static final String TAG = WebRTCModule.class.getCanonicalName();
 
+    /**
+     * True in {@code @stream-io/react-native-webrtc-audio-only}, which links the audio-only WebRTC
+     * artifact. That artifact keeps the whole {@code org.webrtc} Java API but stubs video in native
+     * code, so this module never creates EGL contexts, video codec factories, capturers, video
+     * effects, data channels or frame cryptors there, and refuses those calls with
+     * {@link #NOT_SUPPORTED_ERROR} instead. See Documentation/AudioOnly.md.
+     */
+    static final boolean AUDIO_ONLY = BuildConfig.STREAM_AUDIO_ONLY;
+
+    /** Error name (and promise rejection code) for calls the audio-only build refuses. */
+    static final String NOT_SUPPORTED_ERROR = "NotSupportedError";
+
+    static String notSupportedMessage(String what) {
+        return what + " is not supported in the audio-only build of react-native-webrtc";
+    }
+
     // Shared across every per-call PeerConnectionFactory and also used to read codec capabilities.
     VideoEncoderFactory mVideoEncoderFactory;
     VideoDecoderFactory mVideoDecoderFactory;
@@ -99,7 +115,14 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
             Logging.enableLogToDebugOutput(loggingSeverity);
         }
 
-        if (encoderFactory == null || decoderFactory == null) {
+        if (AUDIO_ONLY) {
+            // No video: no EGL context and no video codec factories. The factory is built without them.
+            if (encoderFactory != null || decoderFactory != null) {
+                Log.w(TAG, "Ignoring WebRTCModuleOptions video encoder/decoder factories in the audio-only build");
+            }
+            encoderFactory = null;
+            decoderFactory = null;
+        } else if (encoderFactory == null || decoderFactory == null) {
             // Initialize EGL context required for HW acceleration.
             EglBase.Context eglContext = EglUtils.getRootEglBaseContext();
             encoderFactory = new SimulcastAlignedVideoEncoderFactory(
@@ -117,8 +140,12 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
             // do nothing.
         }
 
-        Log.d(TAG, "Using video encoder factory: " + encoderFactory.getClass().getCanonicalName());
-        Log.d(TAG, "Using video decoder factory: " + decoderFactory.getClass().getCanonicalName());
+        if (encoderFactory != null && decoderFactory != null) {
+            Log.d(TAG, "Using video encoder factory: " + encoderFactory.getClass().getCanonicalName());
+            Log.d(TAG, "Using video decoder factory: " + decoderFactory.getClass().getCanonicalName());
+        } else {
+            Log.d(TAG, "Audio-only build: no video encoder/decoder factories");
+        }
 
         mVideoEncoderFactory = encoderFactory;
         mVideoDecoderFactory = decoderFactory;
@@ -277,7 +304,9 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
                         // 0. Dispose E2EE managers. JS is gone after a reload, so nothing else can
                         //    release them. The order relative to the PeerConnections does not matter
                         //    for safety; on a normal leave the PeerConnections go first.
-                        encryptionManagerBridge.disposeAll();
+                        if (!AUDIO_ONLY) {
+                            encryptionManagerBridge.disposeAll();
+                        }
 
                         // 1. Dispose PeerConnections (dispose() calls close() internally)
                         for (int i = 0; i < mPeerConnectionObservers.size(); i++) {
@@ -340,6 +369,15 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
     @Override
     public String getName() {
         return "WebRTCModule";
+    }
+
+    @Nullable
+    @Override
+    public Map<String, Object> getConstants() {
+        Map<String, Object> constants = new HashMap<>();
+        constants.put("isAudioOnly", AUDIO_ONLY);
+        constants.put("webrtcVersion", BuildConfig.WEBRTC_VERSION);
+        return constants;
     }
 
     @Nullable
@@ -796,7 +834,12 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
         return null;
     }
 
+    @Nullable
     public VideoTrack createVideoTrack(AbstractVideoCaptureController videoCaptureController) {
+        if (AUDIO_ONLY) {
+            Log.w(TAG, notSupportedMessage("createVideoTrack()"));
+            return null;
+        }
         return getUserMediaImpl.createVideoTrack(videoCaptureController, factoryRegistry.getOrCreateDefault());
     }
 
@@ -851,11 +894,20 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
                         RtpTransceiver transceiver = null;
                         if (options.hasKey("type")) {
                             String kind = options.getString("type");
+                            if (AUDIO_ONLY && !"audio".equals(kind)) {
+                                Log.w(TAG, notSupportedMessage("peerConnectionAddTransceiver(" + kind + ")"));
+                                return null;
+                            }
                             transceiver = pco.addTransceiver(SerializeUtils.parseMediaType(kind),
                                     SerializeUtils.parseTransceiverOptions(options.getMap("init")));
                         } else if (options.hasKey("trackId")) {
                             String trackId = options.getString("trackId");
                             MediaStreamTrack track = getLocalTrack(trackId);
+                            if (AUDIO_ONLY && !(track instanceof AudioTrack)) {
+                                Log.w(TAG,
+                                        notSupportedMessage("peerConnectionAddTransceiver() with a non-audio track"));
+                                return null;
+                            }
                             transceiver = pco.addTransceiver(
                                     track, SerializeUtils.parseTransceiverOptions(options.getMap("init")));
 
@@ -903,6 +955,10 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
                         MediaStreamTrack track = getLocalTrack(trackId);
                         if (track == null) {
                             Log.w(TAG, "peerConnectionAddTrack() couldn't find track " + trackId);
+                            return null;
+                        }
+                        if (AUDIO_ONLY && !(track instanceof AudioTrack)) {
+                            Log.w(TAG, notSupportedMessage("peerConnectionAddTrack() with a non-audio track"));
                             return null;
                         }
 
@@ -1152,6 +1208,10 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
 
     @ReactMethod
     public void getDisplayMedia(ReadableMap constraints, Promise promise) {
+        if (AUDIO_ONLY) {
+            promise.reject(NOT_SUPPORTED_ERROR, notSupportedMessage("getDisplayMedia()"));
+            return;
+        }
         ThreadUtils.runOnExecutor(() -> getUserMediaImpl.getDisplayMedia(constraints, promise));
     }
 
@@ -1346,6 +1406,10 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
 
     @ReactMethod
     public void mediaStreamTrackSetVideoEffects(String id, ReadableArray names) {
+        if (AUDIO_ONLY) {
+            Log.w(TAG, notSupportedMessage("mediaStreamTrackSetVideoEffects()"));
+            return;
+        }
         ThreadUtils.runOnExecutor(() -> { getUserMediaImpl.setVideoEffects(id, names); });
     }
 
@@ -1774,6 +1838,10 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
 
     @ReactMethod(isBlockingSynchronousMethod = true)
     public WritableMap createDataChannel(int peerConnectionId, String label, ReadableMap config) {
+        if (AUDIO_ONLY) {
+            Log.w(TAG, notSupportedMessage("createDataChannel()"));
+            return null;
+        }
         try {
             return (WritableMap) ThreadUtils
                     .submitToExecutor((Callable<Object>) () -> {
@@ -1793,6 +1861,10 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
 
     @ReactMethod
     public void dataChannelClose(int peerConnectionId, String reactTag) {
+        if (AUDIO_ONLY) {
+            Log.w(TAG, notSupportedMessage("dataChannelClose()"));
+            return;
+        }
         ThreadUtils.runOnExecutor(() -> {
             // Forward to PeerConnectionObserver which deals with DataChannels
             // because DataChannel is owned by PeerConnection.
@@ -1808,6 +1880,10 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
 
     @ReactMethod
     public void dataChannelDispose(int peerConnectionId, String reactTag) {
+        if (AUDIO_ONLY) {
+            Log.w(TAG, notSupportedMessage("dataChannelDispose()"));
+            return;
+        }
         ThreadUtils.runOnExecutor(() -> {
             PeerConnectionObserver pco = mPeerConnectionObservers.get(peerConnectionId);
             if (pco == null || pco.getPeerConnection() == null) {
@@ -1821,6 +1897,10 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
 
     @ReactMethod
     public void dataChannelSend(int peerConnectionId, String reactTag, String data, String type) {
+        if (AUDIO_ONLY) {
+            Log.w(TAG, notSupportedMessage("dataChannelSend()"));
+            return;
+        }
         ThreadUtils.runOnExecutor(() -> {
             // Forward to PeerConnectionObserver which deals with DataChannels
             // because DataChannel is owned by PeerConnection.
@@ -1840,6 +1920,12 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
      * plaintext window. Only the observational calls use promises.
      */
     private WritableMap submitEncryptionCall(Callable<WritableMap> callable) {
+        if (AUDIO_ONLY) {
+            // Same {error} result shape the bridge uses for failures; JS throws it.
+            WritableMap result = Arguments.createMap();
+            result.putString("error", NOT_SUPPORTED_ERROR + ": " + notSupportedMessage("End-to-end encryption"));
+            return result;
+        }
         try {
             return ThreadUtils.submitToExecutor(callable).get();
         } catch (InterruptedException e) {
@@ -1853,7 +1939,7 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
 
     @ReactMethod(isBlockingSynchronousMethod = true)
     public boolean encryptionManagerIsSupported() {
-        return encryptionManagerBridge.isSupported();
+        return !AUDIO_ONLY && encryptionManagerBridge.isSupported();
     }
 
     @ReactMethod(isBlockingSynchronousMethod = true)
@@ -1903,6 +1989,10 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
 
     @ReactMethod
     public void encryptionManagerEnablePerformanceReporting(String handle, boolean enabled, Promise promise) {
+        if (AUDIO_ONLY) {
+            promise.reject(NOT_SUPPORTED_ERROR, notSupportedMessage("End-to-end encryption"));
+            return;
+        }
         ThreadUtils.runOnExecutor(() -> {
             try {
                 encryptionManagerBridge.enablePerformanceReporting(handle, enabled);
@@ -1915,6 +2005,10 @@ public class WebRTCModule extends ReactContextBaseJavaModule {
 
     @ReactMethod
     public void encryptionManagerRequestKeyState(String handle, Promise promise) {
+        if (AUDIO_ONLY) {
+            promise.reject(NOT_SUPPORTED_ERROR, notSupportedMessage("End-to-end encryption"));
+            return;
+        }
         ThreadUtils.runOnExecutor(() -> {
             try {
                 encryptionManagerBridge.requestKeyState(handle);
