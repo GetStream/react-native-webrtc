@@ -20,11 +20,15 @@ import WebRTC
     /// Audio device module errors
     enum AudioDeviceError: Error {
         case operationFailed(String, Int)
-        
+        /// The owning call factory is being disposed; the operation was not sent to WebRTC.
+        case moduleInvalidated(String)
+
         var localizedDescription: String {
             switch self {
             case .operationFailed(let message, let code):
                 return "\(message) (Error code: \(code))"
+            case .moduleInvalidated(let operation):
+                return "\(operation): audio device module invalidated (call factory disposed)"
             }
         }
     }
@@ -170,6 +174,9 @@ import WebRTC
 
     /// Wrapper around WebRTC `RTCAudioDeviceModule`.
     private let source: any RTCAudioDeviceModuleControlling
+
+    /// Every call into `source` runs through it.
+    private let gate = OperationGate(name: "AudioDeviceModule")
 
     /// Serial queue used to deliver events to observers.
     private let dispatchQueue: DispatchQueue
@@ -353,28 +360,46 @@ import WebRTC
         return engineHooks
     }
 
+    // MARK: - Invalidation
+
+    /// Rejects new calls into WebRTC and waits for the ones already in progress.
+    ///
+    /// Call it before the factory is released: its `dealloc` drops the native module, and a call
+    /// still running on the worker thread (e.g. `reset()`) would then crash on it.
+    /// Must not be called from the WebRTC worker thread. Idempotent.
+    func invalidate() {
+        gate.invalidate()
+    }
+
     // MARK: - Recording
 
     /// Reinitializes the ADM, clearing its internal audio graph state.
+    /// No-op once the module is invalidated.
     @objc public func reset() {
-        _ = source.reset()
+        gate.run {
+            _ = source.reset()
+        }
     }
 
     /// Sets how the microphone is muted (voice-processing vs input-mixer vs engine restart).
-    /// - Returns: 0 on success, a non-zero WebRTC status otherwise.
+    /// - Returns: 0 on success, a non-zero WebRTC status otherwise (-1 once the module is invalidated).
     @objc public func setMuteMode(_ mode: RTCAudioEngineMuteMode) -> Int {
-        source.setMuteMode(mode)
+        gate.run {
+            source.setMuteMode(mode)
+        } ?? -1
     }
 
     /// Keeps the recording (microphone-input) chain prepared even while muted, so the engine
     /// stays full-duplex instead of tearing the input path down.
-    /// - Returns: 0 on success, a non-zero WebRTC status otherwise.
+    /// - Returns: 0 on success, a non-zero WebRTC status otherwise (-1 once the module is invalidated).
     @objc public func setRecordingAlwaysPreparedMode(_ enabled: Bool) -> Int {
-        source.setRecordingAlwaysPreparedMode(enabled)
+        gate.run {
+            source.setRecordingAlwaysPreparedMode(enabled)
+        } ?? -1
     }
 
     /// Switches between stereo and mono playout while keeping the recording
-    /// state consistent across reinitializations.
+    /// state consistent across reinitializations. No-op once the module is invalidated.
     /// - Parameter isPreferred: `true` when stereo output should be used.
     @objc public func setStereoPlayoutPreference(_ isPreferred: Bool) {
         /// - Important: `.voiceProcessing` requires VP to be enabled in order to mute and
@@ -383,58 +408,66 @@ import WebRTC
         /// means that for outputs where VP is disabled (e.g. stereo) we cannot mute/unmute.
         /// - `.restartEngine`: rebuilds the whole graph and requires explicit calling of
         /// `initAndStartRecording` .
-        _ = source.setMuteMode(isPreferred ? .inputMixer : .voiceProcessing)
-        if isPreferred {
-            _ = source.setRecordingAlwaysPreparedMode(false)
+        gate.run {
+            _ = source.setMuteMode(isPreferred ? .inputMixer : .voiceProcessing)
+            if isPreferred {
+                _ = source.setRecordingAlwaysPreparedMode(false)
+            }
+            source.prefersStereoPlayout = isPreferred
+            source.isVoiceProcessingBypassed = isPreferred
         }
-        source.prefersStereoPlayout = isPreferred
-        source.isVoiceProcessingBypassed = isPreferred
     }
 
     /// Starts or stops speaker playout on the ADM, retrying transient failures.
     /// - Parameter isActive: `true` to start playout, `false` to stop.
-    /// - Throws: `AudioDeviceError` when WebRTC returns a non-zero status.
+    /// - Throws: `AudioDeviceError` when WebRTC returns a non-zero status, or when the module is
+    ///   invalidated.
     @objc public func setPlayout(_ isActive: Bool) throws {
         guard isActive != isPlaying else {
             return
         }
-        if isActive {
-            if source.isPlayoutInitialized {
-                try throwingExecution("Unable to start playout") {
-                    source.startPlayout()
+        try runThrowing("setPlayout(\(isActive))") {
+            if isActive {
+                if source.isPlayoutInitialized {
+                    try throwingExecution("Unable to start playout") {
+                        source.startPlayout()
+                    }
+                } else {
+                    try throwingExecution("Unable to initAndStart playout") {
+                        source.initAndStartPlayout()
+                    }
                 }
             } else {
-                try throwingExecution("Unable to initAndStart playout") {
-                    source.initAndStartPlayout()
+                try throwingExecution("Unable to stop playout") {
+                    source.stopPlayout()
                 }
-            }
-        } else {
-            try throwingExecution("Unable to stop playout") {
-                source.stopPlayout()
             }
         }
     }
 
     /// Enables or disables recording on the wrapped audio device module.
     /// - Parameter isEnabled: When `true` recording starts, otherwise stops.
-    /// - Throws: `AudioDeviceError` when the underlying module reports a failure.
+    /// - Throws: `AudioDeviceError` when the underlying module reports a failure, or when the module
+    ///   is invalidated.
     @objc public func setRecording(_ isEnabled: Bool) throws {
         guard isEnabled != isRecording else {
             return
         }
-        if isEnabled {
-            if source.isRecordingInitialized {
-                try throwingExecution("Unable to start recording") {
-                    source.startRecording()
+        try runThrowing("setRecording(\(isEnabled))") {
+            if isEnabled {
+                if source.isRecordingInitialized {
+                    try throwingExecution("Unable to start recording") {
+                        source.startRecording()
+                    }
+                } else {
+                    try throwingExecution("Unable to initAndStart recording") {
+                        source.initAndStartRecording()
+                    }
                 }
             } else {
-                try throwingExecution("Unable to initAndStart recording") {
-                    source.initAndStartRecording()
+                try throwingExecution("Unable to stop recording") {
+                    source.stopRecording()
                 }
-            }
-        } else {
-            try throwingExecution("Unable to stop recording") {
-                source.stopRecording()
             }
         }
 
@@ -443,26 +476,32 @@ import WebRTC
 
     /// Updates the muted state of the microphone for the wrapped module.
     /// - Parameter isMuted: `true` to mute the microphone, `false` to unmute.
-    /// - Throws: `AudioDeviceError` when the underlying module reports a failure.
+    /// - Throws: `AudioDeviceError` when the underlying module reports a failure, or when the module
+    ///   is invalidated.
     @objc public func setMuted(_ isMuted: Bool) throws {
-        guard isMuted != source.isMicrophoneMuted else {
-            return
-        }
+        try runThrowing("setMuted(\(isMuted))") {
+            guard isMuted != source.isMicrophoneMuted else {
+                return
+            }
 
-        if !isMuted, !isRecording {
-            try setRecording(true)
-        }
+            if !isMuted, !isRecording {
+                try setRecording(true)
+            }
 
-        try throwingExecution("Unable to setMicrophoneMuted:\(isMuted)") {
-            source.setMicrophoneMuted(isMuted)
-        }
+            try throwingExecution("Unable to setMicrophoneMuted:\(isMuted)") {
+                source.setMicrophoneMuted(isMuted)
+            }
 
-        isMicrophoneMutedSubject.send(isMuted)
+            isMicrophoneMutedSubject.send(isMuted)
+        }
     }
 
     /// Forces the ADM to recompute whether stereo output is supported.
+    /// No-op once the module is invalidated.
     @objc public func refreshStereoPlayoutState() {
-        source.refreshStereoPlayoutState()
+        gate.run {
+            source.refreshStereoPlayoutState()
+        }
     }
 
     /// Gates whether the internal `AVAudioEngine` may start/stop for input and output.
@@ -480,13 +519,19 @@ import WebRTC
     /// This is useful when you need to set up connections without touching the audio
     /// device yet (e.g., CallKit flows), or to guarantee the engine remains off
     /// regardless of subscription/publication requests.
+    ///
+    /// - Returns: 0 on success, a non-zero WebRTC status otherwise (-1 once the module is invalidated).
     public func setEngineAvailability(_ availability: RTCAudioEngineAvailability) -> Int {
-        source.setEngineAvailability(availability)
+        gate.run {
+            source.setEngineAvailability(availability)
+        } ?? -1
     }
 
-    /// The current engine availability for input and output.
+    /// The current engine availability for input and output (`.none` once the module is invalidated).
     public var engineAvailability: RTCAudioEngineAvailability {
-        source.engineAvailability
+        gate.run {
+            source.engineAvailability
+        } ?? RTCAudioEngineAvailability.none
     }
 
     // MARK: - RTCAudioDeviceModuleDelegate
@@ -822,5 +867,12 @@ import WebRTC
         }
 
         throw AudioDeviceError.operationFailed(message(), result)
+    }
+
+    /// Runs `body` through `gate`, throwing `AudioDeviceError.moduleInvalidated` once invalidated.
+    private func runThrowing(_ operation: String, _ body: () throws -> Void) throws {
+        guard try gate.run(body) != nil else {
+            throw AudioDeviceError.moduleInvalidated(operation)
+        }
     }
 }

@@ -92,7 +92,7 @@ public typealias PeerConnectionFactoryBuilder = (_ factoryId: String, _ bypassVo
         if let existing = currentFactory, !existing.isDisposed() {
             if currentIsBareForkDefault {
                 NSLog("[PCFactoryRegistry] disposed stale default before creating call factory")
-                existing.dispose()
+                invalidateAndDisposeCurrent(existing)
             } else {
                 currentRefCount += 1
                 NSLog("[PCFactoryRegistry] call factory %@ already live; sharing it across concurrent calls (refCount=%d)",
@@ -152,12 +152,8 @@ public typealias PeerConnectionFactoryBuilder = (_ factoryId: String, _ bypassVo
             return false
         }
         let wasDefault = currentIsBareForkDefault
-        let factoryId = factory.factoryId
-        factory.dispose()
-        currentFactory = nil
-        currentIsBareForkDefault = false
-        currentRefCount = 0
-        NSLog("[PCFactoryRegistry] DISPOSED %@ factory %@", wasDefault ? "DEFAULT (bare-fork)" : "per-call", factoryId)
+        invalidateAndDisposeCurrent(factory)
+        NSLog("[PCFactoryRegistry] DISPOSED %@ factory %@", wasDefault ? "DEFAULT (bare-fork)" : "per-call", factory.factoryId)
         return true
     }
 
@@ -166,9 +162,31 @@ public typealias PeerConnectionFactoryBuilder = (_ factoryId: String, _ bypassVo
         defer { lock.unlock() }
         disposed = true
         if let factory = currentFactory {
-            factory.dispose()
+            invalidateAndDisposeCurrent(factory)
             NSLog("[PCFactoryRegistry] DISPOSED factory %@ (module teardown)", factory.factoryId)
         }
+    }
+
+    /// Invalidates the current `factory`'s ADM wrapper, disposes the factory and clears the current
+    /// factory state. Called with `lock` held.
+    ///
+    /// Releasing the factory makes WebRTC drop the native ADM. Invalidating first waits for ADM
+    /// operations already running on other threads and rejects later ones, so none of them reaches
+    /// WebRTC once the native ADM is gone (see `AudioDeviceModule.invalidate()`).
+    ///
+    /// - Important: Deadlock risk. Both steps wait on the WebRTC worker thread while `lock` is held:
+    ///   `invalidate()` waits for running ADM operations, which block on the worker, and `dispose()`
+    ///   frees the factory, whose `dealloc` blocks on the worker too (`invalidateWorkerThread`).
+    ///   So code that runs on the worker thread (engine hooks registered via
+    ///   `AudioDeviceModule.addEngineHooks`, `RTCAudioDeviceModuleDelegate` callbacks, the
+    ///   `AudioDeviceModuleObserver`) must never take this registry's `lock`, directly or through
+    ///   `resolveCurrentOrNil()` / `getOrCreateDefault()` / `WebRTCModule.currentAudioDeviceModuleOrNil`,
+    ///   nor wait synchronously on a thread that does. If that ever becomes necessary, release `lock`
+    ///   around `invalidate()` and re-check the registry state afterwards. Keep `factory` current
+    ///   during the wait, so `getOrCreateDefault()` can't build a second engine in the gap.
+    private func invalidateAndDisposeCurrent(_ factory: PeerConnectionFactoryProvider) {
+        factory.audioDeviceModule?.invalidate()
+        factory.dispose()
         currentFactory = nil
         currentIsBareForkDefault = false
         currentRefCount = 0
