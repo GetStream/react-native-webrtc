@@ -23,6 +23,13 @@
  *     release channel. semantic-release calls it through @semantic-release/exec right after it has
  *     published the full package, so both go out with the same version. Auth is the same as for the
  *     full package: npm Trusted Publishing (OIDC) in the Release workflow.
+ *
+ *   node tools/audio-only-package.mjs add-channel <version> [channel]
+ *     `npm dist-tag add` for the audio-only package, with the dist-tag that channel maps to. When
+ *     semantic-release adds an already released version to another channel, such as a maintenance
+ *     branch cut from a release tag, it calls `addChannel` instead of `publish`; @semantic-release/npm
+ *     then moves the full package's dist-tag, and @semantic-release/exec calls this for the
+ *     audio-only one. The version is already on npm, so it is tagged, not published again.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -168,10 +175,20 @@ if (command === 'apply' && args.length === 0) {
 } else if (command === 'publish' && args.length <= 1) {
     // A new scoped package is private unless published with --access public.
     process.exit(runAsAudioOnly(original, [ 'npm', 'publish', '--access', 'public', '--tag', distTag(args[0]) ]));
+} else if (command === 'add-channel' && args.length >= 1 && args.length <= 2 && args[0]) {
+    const [ version, channel ] = args;
+    const tag = distTag(channel);
+    console.info(`Tagging ${AUDIO_ONLY_NAME}@${version} as ${tag}.`);
+    const result = spawnSync('npm', [ 'dist-tag', 'add', `${AUDIO_ONLY_NAME}@${version}`, tag ], { stdio: 'inherit' });
+    if (result.error) {
+        throw result.error;
+    }
+    process.exit(result.status ?? 1);
 } else {
     console.error('Usage: node tools/audio-only-package.mjs apply');
     console.error('       node tools/audio-only-package.mjs run -- <command> [args...]');
     console.error('       node tools/audio-only-package.mjs verify');
     console.error('       node tools/audio-only-package.mjs publish [channel]');
+    console.error('       node tools/audio-only-package.mjs add-channel <version> [channel]');
     process.exit(2);
 }

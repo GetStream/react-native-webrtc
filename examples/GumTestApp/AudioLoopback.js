@@ -102,12 +102,16 @@ const checkRefusals = async () => {
 
 const AudioLoopback = () => {
   const call = useRef(null);
+  // The start in progress, from before the microphone is asked for until the call is set up.
+  // Stop clears it, which cancels that start.
+  const starting = useRef(null);
   const [state, setState] = useState('idle');
   const [stats, setStats] = useState(null);
   const [muted, setMuted] = useState(false);
   const [refusalResults, setRefusalResults] = useState([]);
 
   const stop = () => {
+    starting.current = null;
     const current = call.current;
     call.current = null;
     if (current) {
@@ -123,21 +127,33 @@ const AudioLoopback = () => {
   };
 
   const start = async () => {
-    if (call.current) {
+    // One call at a time, including one still waiting for the microphone.
+    if (call.current || starting.current) {
       return;
     }
+    const attempt = {};
+    starting.current = attempt;
+    let current = null;
     try {
       const stream = await mediaDevices.getUserMedia({audio: true});
+      if (starting.current !== attempt) {
+        // Stopped while the microphone was opening: let it go and set nothing up.
+        stream.release();
+        log('loopback start cancelled');
+        return;
+      }
+      starting.current = null;
       const sender = new RTCPeerConnection();
       const receiver = new RTCPeerConnection();
-      call.current = {stream, sender, receiver};
+      current = {stream, sender, receiver};
+      call.current = current;
 
       forwardCandidates(sender, receiver);
       forwardCandidates(receiver, sender);
       receiver.addEventListener('connectionstatechange', () => {
         log(`loopback connectionState=${receiver.connectionState}`);
         // Closing fires one last event after stop() has reset the screen; ignore it.
-        if (call.current?.receiver === receiver) {
+        if (call.current === current) {
           setState(receiver.connectionState);
         }
       });
@@ -153,16 +169,32 @@ const AudioLoopback = () => {
       const answer = await receiver.createAnswer();
       await receiver.setLocalDescription(answer);
       await sender.setRemoteDescription(answer);
+      if (call.current !== current) {
+        // Stopped while connecting: stop() has closed everything.
+        return;
+      }
       setState('connecting');
 
-      call.current.statsTimer = setInterval(async () => {
-        if (call.current) {
-          const s = await readAudioStats(sender, receiver);
+      current.statsTimer = setInterval(async () => {
+        if (call.current !== current) {
+          return;
+        }
+        const s = await readAudioStats(sender, receiver).catch(() => null);
+        if (s && call.current === current) {
           log(`loopback bytesSent=${s.bytesSent} bytesReceived=${s.bytesReceived}`);
           setStats(s);
         }
       }, 1000);
     } catch (e) {
+      const stopped = current
+        ? call.current !== current
+        : starting.current !== attempt;
+      if (starting.current === attempt) {
+        starting.current = null;
+      }
+      if (stopped) {
+        return;
+      }
       log(`loopback failed: ${e.name}: ${e.message}`);
       stop();
       setState(`failed: ${e.message}`);
