@@ -24,7 +24,13 @@
     "debug": "^4.4.3"
   },
   "peerDependencies": {
+    "expo": "*",
     "react-native": ">=0.73.0"
+  },
+  "peerDependenciesMeta": {
+    "expo": {
+      "optional": true
+    }
   },
   "files": [
     "lib",

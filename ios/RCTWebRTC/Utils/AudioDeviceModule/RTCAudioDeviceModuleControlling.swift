@@ -3,7 +3,7 @@
 //
 
 import Combine
-#if canImport(StreamWebRTCAudioOnly)
+#if STREAM_AUDIO_ONLY
 import StreamWebRTCAudioOnly
 #else
 import WebRTC

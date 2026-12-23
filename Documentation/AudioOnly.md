@@ -23,14 +23,14 @@ Both packages are published from this repository. Only `package.json`'s `name`, 
 - The podspec reads the marker to pick the binary, its SHA-256 and `STREAM_AUDIO_ONLY=1`.
 - `android/build.gradle` reads it to pick the artifact and the `includeModule` filters.
 
-### Both installed
+### Both linked
 
-An app that has Stream Video and also adds the agents SDK ends up with both packages. The build has to fail early, with a message that says what to do.
+An app that has Stream Video and also adds the audio-only package ends up linking both. The build has to fail early, with a message that says what to do: keep the full one.
 
-- **iOS:** CocoaPods refuses two pods with the same name. The podspec adds a message naming both packages: keep the full one.
-- **Android:** autolinking finds two libraries that declare the same Java package. Each package's Gradle file checks for the other and fails with the same message.
+- **iOS:** React Native's autolinking silently keeps the first of two pods with the same name. So each package's podspec records itself during `pod install`, and the second one fails with the message.
+- **Android:** each package's `android/build.gradle` looks for a linked Gradle project of the other one and fails with the same message.
 
-The rule is the same on both platforms: the other package installed beside this one in `node_modules` fails the build, even where `react-native.config.js` turns off its autolinking for that platform. So an app can't take the audio-only package on one platform and the full one on the other. JS would still find both, and the native module it talks to would be the one built for the other package.
+Only linking counts. A package that is merely installed, such as one hoisted to the root `node_modules` of a monorepo for another app, doesn't stop the build. So one app of a monorepo can use the full package and another the audio-only one.
 
 A library that works with either, such as the agents SDK, lists both as optional peers and uses whichever is installed. An app with Stream Video keeps only the full one.
 
@@ -62,22 +62,23 @@ Nothing in `ios/` names the module directly.
   #endif
   ```
 
-  Every `#import <WebRTC/RTCxxx.h>` becomes `#import "WebRTCImports.h"`. The podspec sets `STREAM_AUDIO_ONLY=1` in `GCC_PREPROCESSOR_DEFINITIONS` for the audio-only package only.
+  Every `#import <WebRTC/RTCxxx.h>` becomes `#import "WebRTCImports.h"`. The podspec sets `STREAM_AUDIO_ONLY` in `GCC_PREPROCESSOR_DEFINITIONS` for both packages, to `1` or `0`. That define reaches only this pod. For other pods and the app, `WebRTCImports.h` sets it by looking for `StreamWebRTCAudioOnlyVariant.h`, a header only the audio-only package ships.
 - **Swift** files use:
 
   ```swift
-  #if canImport(StreamWebRTCAudioOnly)
+  #if STREAM_AUDIO_ONLY
   import StreamWebRTCAudioOnly
   #else
   import WebRTC
   #endif
   ```
 
-  The podspec also sets `STREAM_AUDIO_ONLY` in `SWIFT_ACTIVE_COMPILATION_CONDITIONS`, so video-only Swift code can use `#if !STREAM_AUDIO_ONLY`.
+  The podspec sets `STREAM_AUDIO_ONLY` in `SWIFT_ACTIVE_COMPILATION_CONDITIONS` for the audio-only package.
+- **Don't detect the package from the frameworks**, with `canImport` or `__has_include`. Both packages share a build folder, so after switching from one to the other the old framework can still be there.
 - **Code that uses removed classes** sits inside `#if !STREAM_AUDIO_ONLY`. These are the video track adapter, the view managers, the capturers, screen share, data channels, encryption and video effects. Whole files are left out with the podspec's `exclude_files` where that is cleaner.
 - Code that keeps a removed **type** in a signature keeps the method and returns the error below.
 
-If the module is ever renamed, only `WebRTCImports.h`, the `canImport` lines and the podspec change.
+If the module is ever renamed, only `WebRTCImports.h`, the Swift imports and the podspec change.
 
 ## Android
 
@@ -122,18 +123,23 @@ The JS layer refuses before it calls native code, because the audio-only native 
 - `RTCEncryptionManager.isSupported()` returns `false`; `RTCEncryptionManager.create()`, its constructor and `encryptionManagerEvents.addEncryptionManagerEventListener()` throw.
 - `CallFactory` has no video options today (only `bypassVoiceProcessing` and `stereoInputEnabled`), so nothing in it refuses yet. A video option added later must throw in the audio-only package.
 
-These keep working unchanged: `RTCPeerConnection` (audio), `MediaStream`, `MediaStreamTrack` (audio), `RTCRtpSender`/`Receiver`/`Transceiver` (audio), `getStats`, `RTCAudioSession`, `AudioDeviceModule`, permissions and `registerGlobals`.
+These keep working unchanged: `RTCPeerConnection` (audio), `MediaStream`, `MediaStreamTrack` (audio), `RTCRtpSender`/`Receiver`/`Transceiver` (audio), `getStats`, `RTCAudioSession`, `AudioDeviceModule` (except as below), permissions and `registerGlobals`.
+
+Two things don't work with the audio-only package yet:
+
+- **Audio engine errors on iOS.** The audio-only binary has no `RTCCallbackLogger`, which they come from. `audioDeviceModuleEvents.addEngineErrorListener()` never fires, and `AudioDeviceModule.getRecentEngineErrors()` returns an empty list.
+- **`@stream-io/noise-cancellation-react-native`.** It requires `@stream-io/react-native-webrtc` by name, as a peer dependency and as a Gradle project. An app that needs noise cancellation has to use the full package.
 
 At start-up, `src/index.ts` must not register listeners for native modules the audio-only build doesn't have. `encryptionManagerEvents.setupListeners()` runs only when `!isAudioOnly`.
 
 ## Release
 
 - Both packages are released from the same commit, with the same version.
-- semantic-release publishes `@stream-io/react-native-webrtc` as it does today. `@semantic-release/exec` then runs `node tools/audio-only-package.mjs publish <channel>`, which sets the marker, renames the package, runs `npm publish --access public` with the same dist-tag, and restores `package.json`. Auth is npm Trusted Publishing, as for the full package, so `@stream-io/react-native-webrtc-audio-only` needs this repository's Release workflow set up as its trusted publisher on npmjs.com.
+- semantic-release publishes `@stream-io/react-native-webrtc` and creates the GitHub release as it does today. `@semantic-release/exec`, the last plugin, then runs `node tools/audio-only-package.mjs publish <channel>`, which sets the marker, renames the package, runs `npm publish --access public` with the same dist-tag, and restores `package.json`. Auth is npm Trusted Publishing, as for the full package, so `@stream-io/react-native-webrtc-audio-only` needs this repository's Release workflow set up as its trusted publisher on npmjs.com.
 - Every release run, dry runs included, first packs the audio-only package (`verifyConditionsCmd`), so a broken variant stops the release before anything is published.
 - Before anything is published, `node tools/audio-only-package.mjs verify` checks that the Android WebRTC artifact `android/build.gradle` pins for each package is on Stream's Maven repositories, and stops the release otherwise: neither package goes out while one of them can't build on Android.
 - When semantic-release adds an existing release to another channel, such as a maintenance branch cut from a release tag, it runs `addChannel` instead of publishing: `@semantic-release/npm` moves the full package's dist-tag, and `@semantic-release/exec` runs `node tools/audio-only-package.mjs add-channel <version> <channel>`, which runs `npm dist-tag add` for the audio-only package with the same dist-tag.
-- If the full package is published and the audio-only publish fails, rerun it from the release tag with `node tools/audio-only-package.mjs publish <channel>` (empty channel for `latest`).
+- If the full package is published and the audio-only publish fails, fix the cause and run the Release workflow again with `audio_only_tag` set to the release tag, and `audio_only_channel` to its channel (empty for `latest`). It publishes only the audio-only package, with Trusted Publishing. Running it without the tag finds nothing to release.
 - To see what would be published: `npm pack --dry-run` for the full package, `node tools/audio-only-package.mjs run -- npm pack --dry-run` for the audio-only one.
 - Both packages use WebRTC `156.0.10`, on iOS and Android.
 - CI builds the `examples/` app once per package: iOS and Android, for both. `tools/audio-only-package.mjs apply` turns the checkout into the audio-only package, and the example app then shows an audio loopback call (`examples/GumTestApp/AudioLoopback.js`) instead of the camera.

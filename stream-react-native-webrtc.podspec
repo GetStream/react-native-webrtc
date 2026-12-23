@@ -13,14 +13,17 @@ audio_only = package.dig('streamWebRTC', 'audioOnly') == true
 full_package_name       = '@stream-io/react-native-webrtc'
 audio_only_package_name = '@stream-io/react-native-webrtc-audio-only'
 
-# Both packages ship the same pod and native module, so only one can be linked. Fail early, from
-# whichever podspec CocoaPods evaluates first, naming the one to keep.
-other_package_name = audio_only ? full_package_name : audio_only_package_name
-other_package_json = File.join(__dir__, '..', other_package_name.split('/').last, 'package.json')
-if File.exist?(other_package_json) &&
-   (JSON.parse(File.read(other_package_json))['name'] rescue nil) == other_package_name
-  raise Pod::Informative, "[stream-react-native-webrtc] Both #{full_package_name} and " \
-                          "#{audio_only_package_name} are installed. They provide the same native module " \
+# Both packages ship the same pod and native module, so an app can link only one. React Native's
+# autolinking evaluates the podspec of every package it links, then silently keeps the first of two
+# pods with the same name. So each podspec records itself for this `pod install`, and the second one
+# fails, naming the one to keep. A package that is only installed, such as for another app of the same
+# monorepo, isn't evaluated and doesn't count.
+$stream_react_native_webrtc_linked ||= {}
+$stream_react_native_webrtc_linked[package['name']] = __dir__
+if $stream_react_native_webrtc_linked.key?(full_package_name) &&
+   $stream_react_native_webrtc_linked.key?(audio_only_package_name)
+  raise Pod::Informative, "[stream-react-native-webrtc] This app links both #{full_package_name} and " \
+                          "#{audio_only_package_name}. They provide the same native module " \
                           "and cannot be linked together. Keep #{full_package_name} (it supports audio too) " \
                           "and remove #{audio_only_package_name} from your dependencies"
 end
@@ -140,15 +143,20 @@ Pod::Spec.new do |s|
   xcconfig = {
     'DEFINES_MODULE' => 'YES',
     # Exported to JS as the `webrtcVersion` constant.
-    'GCC_PREPROCESSOR_DEFINITIONS' => "$(inherited) STREAM_WEBRTC_VERSION=\\\"#{webrtc_version}\\\""
+    # STREAM_AUDIO_ONLY is always set, so the code never has to guess the package from the frameworks
+    # it can see.
+    'GCC_PREPROCESSOR_DEFINITIONS' => "$(inherited) STREAM_WEBRTC_VERSION=\\\"#{webrtc_version}\\\" " \
+                                      "STREAM_AUDIO_ONLY=#{audio_only ? 1 : 0}"
   }
 
   if audio_only
     # Video, screen share, data channels and E2EE are not in the audio-only binary.
     # Files that only serve those are left out; shared files guard them with `#if !STREAM_AUDIO_ONLY`.
-    xcconfig['GCC_PREPROCESSOR_DEFINITIONS'] += ' STREAM_AUDIO_ONLY=1'
     xcconfig['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = '$(inherited) STREAM_AUDIO_ONLY'
     s.exclude_files = audio_only_excluded_files
+  else
+    # The header that marks the audio-only package. See WebRTCImports.h.
+    s.exclude_files = 'ios/RCTWebRTC/AudioOnly/**/*'
   end
 
   s.pod_target_xcconfig = xcconfig
