@@ -8,7 +8,9 @@
 #import <React/RCTUtils.h>
 
 #import "AudioDeviceModuleObserver.h"
+#if !STREAM_AUDIO_ONLY
 #import "RTCCameraPreviewViewManager.h"
+#endif
 #import "WebRTCModule+RTCMediaStream.h"
 #import "WebRTCModule+RTCPeerConnection.h"
 #import "WebRTCModule.h"
@@ -24,9 +26,15 @@
 #import "stream_react_native_webrtc-Swift.h"
 #endif
 
+#ifndef STREAM_WEBRTC_VERSION
+#define STREAM_WEBRTC_VERSION "unknown"
+#endif
+
 // ADM log lines forwarded to JS as `audioDeviceModuleEngineError`.
+#if !STREAM_AUDIO_ONLY
 static NSString *const kAudioEngineDeviceLogPrefix = @"AudioEngineDevice::";
 static const NSUInteger kEngineErrorBufferCapacity = 50;
+#endif
 static const NSUInteger kEngineErrorRateLimitCount = 20;
 static const NSTimeInterval kEngineErrorRateLimitWindow = 10.0;
 static const NSTimeInterval kEngineErrorFlushDelay = 1.0;
@@ -37,8 +45,10 @@ static const NSTimeInterval kEngineErrorFlushDelay = 1.0;
 
 // Engine error forwarding. `engineErrorLogger` is guarded by `engineErrorLoggerLock`, `engineErrorBuffer` by
 // `engineErrorBufferLock` (appended from the WebRTC logging thread). The pending/rate-limit state below is only
-// touched on `workerQueue`.
+// touched on `workerQueue`. The audio-only binary has no RTCCallbackLogger, so there the buffer stays empty.
+#if !STREAM_AUDIO_ONLY
 @property(nonatomic, strong) RTCCallbackLogger *engineErrorLogger;
+#endif
 @property(nonatomic, strong) NSLock *engineErrorLoggerLock;
 @property(nonatomic, strong) NSMutableArray<NSDictionary *> *engineErrorBuffer;
 @property(nonatomic, strong) NSLock *engineErrorBufferLock;
@@ -51,8 +61,10 @@ static const NSTimeInterval kEngineErrorFlushDelay = 1.0;
 @end
 
 @implementation WebRTCModule {
+#if !STREAM_AUDIO_ONLY
     NSObject *_cameraOwnershipLock;
     NSMutableSet<NSString *> *_cameraClaimTrackIds;
+#endif
 }
 
 + (BOOL)requiresMainQueueSetup {
@@ -62,6 +74,7 @@ static const NSTimeInterval kEngineErrorFlushDelay = 1.0;
 - (void)dealloc {
     [self stopEngineErrorLogger];
 
+#if !STREAM_AUDIO_ONLY
     // Dispose E2EE managers. JS is gone, so nothing else can release them. The order
     // relative to the peer connections does not matter for safety.
     for (NSString *handle in _encryptionManagers) {
@@ -71,6 +84,7 @@ static const NSTimeInterval kEngineErrorFlushDelay = 1.0;
     }
     [_encryptionManagers removeAllObjects];
     _encryptionManagers = nil;
+#endif
 
     [_localTracks removeAllObjects];
     _localTracks = nil;
@@ -89,12 +103,16 @@ static const NSTimeInterval kEngineErrorFlushDelay = 1.0;
 - (instancetype)init {
     self = [super init];
     if (self) {
+#if !STREAM_AUDIO_ONLY
         _cameraOwnershipLock = [NSObject new];
         _cameraClaimTrackIds = [NSMutableSet new];
+#endif
         WebRTCModuleOptions *options = [WebRTCModuleOptions sharedInstance];
         id<RTCAudioDevice> audioDevice = options.audioDevice;
+#if !STREAM_AUDIO_ONLY
         id<RTCVideoDecoderFactory> decoderFactory = options.videoDecoderFactory;
         id<RTCVideoEncoderFactory> encoderFactory = options.videoEncoderFactory;
+#endif
         id<RTCAudioProcessingModule> audioProcessingModule = options.audioProcessingModule;
         NSDictionary *fieldTrials = options.fieldTrials;
         RTCLoggingSeverity loggingSeverity = options.loggingSeverity;
@@ -112,6 +130,7 @@ static const NSTimeInterval kEngineErrorFlushDelay = 1.0;
         // Initialize logging.
         RTCSetMinDebugLogLevel(loggingSeverity);
 
+#if !STREAM_AUDIO_ONLY
         if (encoderFactory == nil) {
             RTCDefaultVideoEncoderFactory *videoEncoderFactory = [[RTCDefaultVideoEncoderFactory alloc] init];
             RTCVideoEncoderFactorySimulcast *simulcastVideoEncoderFactory =
@@ -127,6 +146,7 @@ static const NSTimeInterval kEngineErrorFlushDelay = 1.0;
 
         RCTLogInfo(@"Using video encoder factory: %@", NSStringFromClass([encoderFactory class]));
         RCTLogInfo(@"Using video decoder factory: %@", NSStringFromClass([decoderFactory class]));
+#endif
 
         // Always ensure an audio processing module exists so screen share
         // audio mixing can use capturePostProcessingDelegate at runtime.
@@ -145,6 +165,14 @@ static const NSTimeInterval kEngineErrorFlushDelay = 1.0;
 
         self.factoryRegistry = [[PeerConnectionFactoryRegistry alloc]
             initWithBuilder:^PeerConnectionFactoryProvider *(NSString *factoryId, BOOL bypassVoiceProcessing) {
+#if STREAM_AUDIO_ONLY
+                // The audio-only factory has no video encoder or decoder factories.
+                return [PeerConnectionFactoryProvider buildWithId:factoryId
+                                            bypassVoiceProcessing:bypassVoiceProcessing
+                                            audioProcessingModule:options.audioProcessingModule
+                                                      audioDevice:options.audioDevice
+                                        audioDeviceModuleObserver:audioDeviceModuleObserver];
+#else
                 return [PeerConnectionFactoryProvider buildWithId:factoryId
                                             bypassVoiceProcessing:bypassVoiceProcessing
                                                    encoderFactory:encoderFactory
@@ -152,12 +180,15 @@ static const NSTimeInterval kEngineErrorFlushDelay = 1.0;
                                             audioProcessingModule:options.audioProcessingModule
                                                       audioDevice:options.audioDevice
                                         audioDeviceModuleObserver:audioDeviceModuleObserver];
+#endif
             }];
 
         _peerConnections = [NSMutableDictionary new];
         _localStreams = [NSMutableDictionary new];
         _localTracks = [NSMutableDictionary new];
+#if !STREAM_AUDIO_ONLY
         _encryptionManagers = [NSMutableDictionary new];
+#endif
 
         dispatch_queue_attr_t attributes =
             dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, -1);
@@ -186,6 +217,7 @@ static const NSTimeInterval kEngineErrorFlushDelay = 1.0;
     _engineErrorBufferLock = [NSLock new];
     _engineErrorEmitTimes = [NSMutableArray new];
 
+#if !STREAM_AUDIO_ONLY
     // The handler runs synchronously on the WebRTC logging thread while WebRTC holds its global log mutex: no
     // RTC_LOG, no WebRTC API calls, no RCTLog, no blocking. It only buffers and hops to the worker queue. It
     // captures the buffer, lock and queue directly (never a strong self) so the module can't be released here.
@@ -221,16 +253,19 @@ static const NSTimeInterval kEngineErrorFlushDelay = 1.0;
     [_engineErrorLoggerLock lock];
     _engineErrorLogger = logger;
     [_engineErrorLoggerLock unlock];
+#endif
 }
 
 // Idempotent. `stop` runs outside our lock: it takes WebRTC's global log mutex, which the handler already holds.
 - (void)stopEngineErrorLogger {
+#if !STREAM_AUDIO_ONLY
     [_engineErrorLoggerLock lock];
     RTCCallbackLogger *logger = _engineErrorLogger;
     _engineErrorLogger = nil;
     [_engineErrorLoggerLock unlock];
 
     [logger stop];
+#endif
 }
 
 - (NSArray<NSDictionary *> *)recentEngineErrors {
@@ -317,6 +352,7 @@ static const NSTimeInterval kEngineErrorFlushDelay = 1.0;
     return [self.factoryRegistry resolveCurrentOrNil].audioDeviceModule;
 }
 
+#if !STREAM_AUDIO_ONLY
 - (nullable CaptureController *)claimCameraForTrackId:(NSString *)trackId
                               adoptingPreviewForSource:(RTCVideoSource *)source {
     id<RTCCameraPreviewControl> preview;
@@ -353,6 +389,7 @@ static const NSTimeInterval kEngineErrorFlushDelay = 1.0;
         }
     }
 }
+#endif
 
 - (RTCMediaStream *)streamForReactTag:(NSString *)reactTag {
     RTCMediaStream *stream = _localStreams[reactTag];
@@ -400,6 +437,18 @@ RCT_EXPORT_MODULE();
     return _workerQueue;
 }
 
+// Read synchronously by JS through getConstants(). See Documentation/AudioOnly.md.
+- (NSDictionary *)constantsToExport {
+    return @{
+#if STREAM_AUDIO_ONLY
+        @"isAudioOnly" : @YES,
+#else
+        @"isAudioOnly" : @NO,
+#endif
+        @"webrtcVersion" : @STREAM_WEBRTC_VERSION,
+    };
+}
+
 RCT_EXPORT_METHOD(createCallFactory
                   : (NSDictionary *)options resolver
                   : (RCTPromiseResolveBlock)resolve rejecter
@@ -433,7 +482,7 @@ RCT_EXPORT_METHOD(disposeCallFactory
 
 /**
  * Disposes the live factory and its dependents in order: PeerConnections → local tracks → local
- * streams → video-effects processor → factory + ADM. Everything is ARC-refcounted, so the factory
+ * streams → video-effects processor (full build only) → factory + ADM. Everything is ARC-refcounted, so the factory
  * is freed only when its LAST reference drops — every dependent that strong-refs it (PCs, tracks,
  * streams, and the videoEffectProcessor associated object) must be released first or the factory
  * leaks. No-op unless this is the last reference; returns whether it disposed the factory.
@@ -466,16 +515,20 @@ RCT_EXPORT_METHOD(disposeCallFactory
             for (RTCAudioTrack *t in [stream.audioTracks copy]) {
                 [stream removeAudioTrack:t];
             }
+#if !STREAM_AUDIO_ONLY
             for (RTCVideoTrack *t in [stream.videoTracks copy]) {
                 [stream removeVideoTrack:t];
             }
+#endif
             [self mediaStreamRelease:streamId];
         } @catch (NSException *e) {
             RCTLogWarn(@"disposeCurrentFactoryOrdered(): error disposing stream %@: %@", streamId, e.reason);
         }
     }
 
+#if !STREAM_AUDIO_ONLY
     self.videoEffectProcessor = nil;
+#endif
 
     return [self.factoryRegistry disposeCurrent];
 }

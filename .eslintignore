@@ -6,3 +6,4 @@ tools
 
 metro.*.js
 react-native.config.js
+app.plugin.js

@@ -15,6 +15,44 @@ buildscript {
     }
 }
 
+// This one source publishes two npm packages. The marker `"streamWebRTC": { "audioOnly": true }`
+// in this package's package.json picks the audio-only WebRTC artifact (see Documentation/AudioOnly.md).
+def fullPackageName = '@stream-io/react-native-webrtc'
+def audioOnlyPackageName = '@stream-io/react-native-webrtc-audio-only'
+
+def readPackageJson = { File dir ->
+    def f = new File(dir, 'package.json')
+    return f.isFile() ? new groovy.json.JsonSlurper().parse(f) : null
+}
+
+def packageJson = readPackageJson(projectDir.parentFile)
+def streamAudioOnly = packageJson?.streamWebRTC?.audioOnly == true
+
+def fullWebRTCArtifact = 'stream-video-webrtc-android'
+def fullWebRTCVersion = '156.0.10'
+def audioOnlyWebRTCArtifact = 'stream-video-webrtc-android-audioonly'
+def audioOnlyWebRTCVersion = '156.0.10'
+
+def webrtcArtifact = streamAudioOnly ? audioOnlyWebRTCArtifact : fullWebRTCArtifact
+def webrtcVersion = streamAudioOnly ? audioOnlyWebRTCVersion : fullWebRTCVersion
+
+// Both packages declare the same Java package, so an app can link only one of them. Each package
+// looks for a linked Gradle project of the other one and fails here with the same message, before the
+// two clash. A package that is only installed, such as for another app of the same monorepo, doesn't
+// count.
+def otherPackageName = streamAudioOnly ? fullPackageName : audioOnlyPackageName
+def otherProject = rootProject.subprojects.find { p ->
+    p != project && readPackageJson(p.projectDir.parentFile)?.name == otherPackageName
+}
+if (otherProject != null) {
+    throw new GradleException(
+            "This app links both ${fullPackageName} and ${audioOnlyPackageName} " +
+            "(Gradle projects '${project.path}' and '${otherProject.path}'). " +
+            "They provide the same native module, so an app can have only one. " +
+            "Keep ${fullPackageName}: it covers audio-only use too. Remove ${audioOnlyPackageName} " +
+            "from your app's dependencies.")
+}
+
 apply plugin: "com.android.library"
 // AGP 9 ships built-in Kotlin support and registers the `kotlin` extension
 // itself. Applying the Kotlin plugin on top of it fails configuration with
@@ -32,14 +70,14 @@ rootProject.allprojects {
             url = 'https://stream-io-repo.com'
             content {
                 // This efficiently tells Gradle to only look for this specific dependency here
-                includeModule('io.getstream', 'stream-video-webrtc-android')
+                includeModule('io.getstream', webrtcArtifact)
             }
         }
         maven {
             name = 'Stream Snapshots'
             url = 'https://snapshots.stream-io-repo.com'
             content {
-                includeModule('io.getstream', 'stream-video-webrtc-android')
+                includeModule('io.getstream', webrtcArtifact)
             }
         }
     }
@@ -83,6 +121,13 @@ android {
         versionCode 1
         versionName "1.0"
         consumerProguardFiles 'consumer-rules.pro'
+
+        buildConfigField 'boolean', 'STREAM_AUDIO_ONLY', streamAudioOnly.toString()
+        buildConfigField 'String', 'WEBRTC_VERSION', "\"${webrtcVersion}\""
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     // WebRTC requires Java 8 features
@@ -103,9 +148,10 @@ android {
 def kotlin_version = getExtOrDefault('kotlinVersion', '1.8.10')
 
 println "Building Stream WebRTC React Native module with Kotlin version: $kotlin_version"
+println "Stream WebRTC artifact: io.getstream:${webrtcArtifact}:${webrtcVersion} (audioOnly=${streamAudioOnly})"
 
 dependencies {
-    api 'io.getstream:stream-video-webrtc-android:156.0.7'
+    api "io.getstream:${webrtcArtifact}:${webrtcVersion}"
     implementation "com.facebook.react:react-android:+"
     implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
     implementation "androidx.core:core:1.7.0"

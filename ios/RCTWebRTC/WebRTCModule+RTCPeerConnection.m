@@ -6,23 +6,16 @@
 #import <React/RCTLog.h>
 #import <React/RCTUtils.h>
 
-#import <WebRTC/RTCCertificate.h>
-#import <WebRTC/RTCConfiguration.h>
-#import <WebRTC/RTCIceCandidate.h>
-#import <WebRTC/RTCIceServer.h>
-#import <WebRTC/RTCMediaConstraints.h>
-#import <WebRTC/RTCMediaStreamTrack.h>
-#import <WebRTC/RTCRtpReceiver.h>
-#import <WebRTC/RTCRtpTransceiver.h>
-#import <WebRTC/RTCSessionDescription.h>
-#import <WebRTC/RTCStatisticsReport.h>
+#import "WebRTCImports.h"
 
 #import "SerializeUtils.h"
 #import "WebRTCModule+AudioTrackAdapter.h"
-#import "WebRTCModule+RTCDataChannel.h"
 #import "WebRTCModule+RTCPeerConnection.h"
-#import "WebRTCModule+VideoTrackAdapter.h"
 #import "WebRTCModule.h"
+#if !STREAM_AUDIO_ONLY
+#import "WebRTCModule+RTCDataChannel.h"
+#import "WebRTCModule+VideoTrackAdapter.h"
+#endif
 
 // Import Swift-generated header to reach AudioDeviceModule
 #if __has_include(<stream_react_native_webrtc/stream_react_native_webrtc-Swift.h>)
@@ -34,6 +27,7 @@
 
 @implementation RTCPeerConnection (React)
 
+#if !STREAM_AUDIO_ONLY
 - (NSMutableDictionary<NSString *, DataChannelWrapper *> *)dataChannels {
     return objc_getAssociatedObject(self, _cmd);
 }
@@ -41,6 +35,7 @@
 - (void)setDataChannels:(NSMutableDictionary<NSString *, DataChannelWrapper *> *)dataChannels {
     objc_setAssociatedObject(self, @selector(dataChannels), dataChannels, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
+#endif
 
 - (NSNumber *)reactTag {
     return objc_getAssociatedObject(self, _cmd);
@@ -149,12 +144,16 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(peerConnectionInit
             return;
         }
 
+#if !STREAM_AUDIO_ONLY
         peerConnection.dataChannels = [NSMutableDictionary new];
+#endif
         peerConnection.reactTag = objectID;
         peerConnection.remoteStreams = [NSMutableDictionary new];
         peerConnection.remoteTracks = [NSMutableDictionary new];
+#if !STREAM_AUDIO_ONLY
         peerConnection.videoTrackAdapters = [NSMutableDictionary new];
         peerConnection.videoDimensionDetectors = [NSMutableDictionary new];
+#endif
         peerConnection.audioTrackAdapters = [NSMutableDictionary new];
         peerConnection.webRTCModule = self;
 
@@ -389,14 +388,18 @@ RCT_EXPORT_METHOD(peerConnectionDispose : (nonnull NSNumber *)objectID) {
     // Remove track adapters for remote tracks
     for (NSString *key in peerConnection.remoteTracks.allKeys) {
         RTCMediaStreamTrack *track = peerConnection.remoteTracks[key];
-        if (track.kind == kRTCMediaStreamTrackKindVideo) {
-            [peerConnection removeVideoTrackAdapter:(RTCVideoTrack *)track];
-            [peerConnection removeVideoDimensionDetector:(RTCVideoTrack *)track];
-        } else if (track.kind == kRTCMediaStreamTrackKindAudio) {
+        if (track.kind == kRTCMediaStreamTrackKindAudio) {
             [peerConnection removeAudioTrackAdapter:(RTCAudioTrack *)track];
         }
+#if !STREAM_AUDIO_ONLY
+        else if (track.kind == kRTCMediaStreamTrackKindVideo) {
+            [peerConnection removeVideoTrackAdapter:(RTCVideoTrack *)track];
+            [peerConnection removeVideoDimensionDetector:(RTCVideoTrack *)track];
+        }
+#endif
     }
 
+#if !STREAM_AUDIO_ONLY
     // Remove video track adapters for local tracks (from senders)
     for (RTCRtpSender *sender in peerConnection.senders) {
         RTCMediaStreamTrack *track = sender.track;
@@ -405,11 +408,13 @@ RCT_EXPORT_METHOD(peerConnectionDispose : (nonnull NSNumber *)objectID) {
             // Note: dimension detection for local tracks cleaned up at track release
         }
     }
+#endif
 
     // Clean up peerConnection's streams and tracks
     [peerConnection.remoteStreams removeAllObjects];
     [peerConnection.remoteTracks removeAllObjects];
 
+#if !STREAM_AUDIO_ONLY
     // Clean up peerConnection's dataChannels.
     NSMutableDictionary<NSString *, DataChannelWrapper *> *dataChannels = peerConnection.dataChannels;
     for (NSString *tag in dataChannels) {
@@ -418,6 +423,7 @@ RCT_EXPORT_METHOD(peerConnectionDispose : (nonnull NSNumber *)objectID) {
         // RTCPeerConnection and the latter will close the former.
     }
     [dataChannels removeAllObjects];
+#endif
 
     [self.peerConnections removeObjectForKey:objectID];
 }
@@ -526,14 +532,24 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(peerConnectionAddTrack
 
         RTCMediaStreamTrack *track = self.localTracks[trackId];
 
+#if STREAM_AUDIO_ONLY
+        // Only audio tracks exist here. A nil result makes JS throw.
+        if (track && track.kind != kRTCMediaStreamTrackKindAudio) {
+            RCTLogWarn(@"peerConnectionAddTrack(): only audio tracks are supported in the audio-only build");
+            return;
+        }
+#endif
+
         NSArray *streamIds = [options objectForKey:@"streamIds"];
         RTCRtpSender *sender = [peerConnection addTrack:track streamIds:streamIds];
 
+#if !STREAM_AUDIO_ONLY
         // Add mute detection for local video tracks (dimension detection handled at track creation)
         if (track.kind == kRTCMediaStreamTrackKindVideo) {
             RTCVideoTrack *videoTrack = (RTCVideoTrack *)track;
             [peerConnection addVideoTrackAdapter:videoTrack];
         }
+#endif
 
         RTCRtpTransceiver *transceiver = nil;
 
@@ -580,7 +596,13 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(peerConnectionAddTransceiver
             if ([kind isEqual:@"audio"]) {
                 type = RTCRtpMediaTypeAudio;
             } else if ([kind isEqual:@"video"]) {
+#if STREAM_AUDIO_ONLY
+                // A nil result makes JS throw.
+                RCTLogWarn(@"peerConnectionAddTransceiver(): video is not supported in the audio-only build");
+                return;
+#else
                 type = RTCRtpMediaTypeVideo;
+#endif
             }
 
             NSDictionary *initOptions = [options objectForKey:@"init"];
@@ -594,16 +616,26 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(peerConnectionAddTransceiver
                 track = peerConnection.remoteTracks[trackId];
             }
 
+#if STREAM_AUDIO_ONLY
+            // Only audio tracks exist here. A nil result makes JS throw.
+            if (track && track.kind != kRTCMediaStreamTrackKindAudio) {
+                RCTLogWarn(@"peerConnectionAddTransceiver(): only audio tracks are supported in the audio-only build");
+                return;
+            }
+#endif
+
             NSDictionary *initOptions = [options objectForKey:@"init"];
             RTCRtpTransceiverInit *transceiverInit = [SerializeUtils parseTransceiverOptions:initOptions];
 
             transceiver = [peerConnection addTransceiverWithTrack:track init:transceiverInit];
 
+#if !STREAM_AUDIO_ONLY
             // Add mute detection for local video tracks (dimension detection handled at track creation)
             if (track && track.kind == kRTCMediaStreamTrackKindVideo && self.localTracks[trackId]) {
                 RTCVideoTrack *videoTrack = (RTCVideoTrack *)track;
                 [peerConnection addVideoTrackAdapter:videoTrack];
             }
+#endif
 
             // Mirror a local audio track's enabled state to the ADM. On rejoin/SFU-migration the
             // SDK republishes via addTransceiver on a fresh Publisher
@@ -660,11 +692,13 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(peerConnectionRemoveTrack
         }
 
         // Remove mute detection for local tracks (dimension detection cleaned up at track release)
+#if !STREAM_AUDIO_ONLY
         RTCMediaStreamTrack *track = sender.track;
         if (track && track.kind == kRTCMediaStreamTrackKindVideo) {
             RTCVideoTrack *videoTrack = (RTCVideoTrack *)track;
             [peerConnection removeVideoTrackAdapter:videoTrack];
         }
+#endif
 
         ret = [peerConnection removeTrack:sender];
     });
@@ -927,6 +961,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(peerConnectionRemoveTrack
     });
 }
 
+#if !STREAM_AUDIO_ONLY
 - (void)peerConnection:(RTCPeerConnection *)peerConnection didOpenDataChannel:(RTCDataChannel *)dataChannel {
     dispatch_async(self.workerQueue, ^{
         // Queued behind peerConnectionDispose (factory teardown disposes inline): the PC is gone.
@@ -957,6 +992,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(peerConnectionRemoveTrack
         [self sendEventWithName:kEventPeerConnectionDidOpenDataChannel body:body];
     });
 }
+#endif
 
 - (void)peerConnection:(RTC_OBJC_TYPE(RTCPeerConnection) *)peerConnection
         didAddReceiver:(RTC_OBJC_TYPE(RTCRtpReceiver) *)rtpReceiver
@@ -988,11 +1024,14 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(peerConnectionRemoveTrack
         BOOL existingTrack = peerConnection.remoteTracks[track.trackId] != nil;
 
         if (!existingTrack) {
+#if !STREAM_AUDIO_ONLY
             if (track.kind == kRTCMediaStreamTrackKindVideo) {
                 RTCVideoTrack *videoTrack = (RTCVideoTrack *)track;
                 [peerConnection addVideoTrackAdapter:videoTrack];
                 [peerConnection addVideoDimensionDetector:videoTrack];
-            } else if (track.kind == kRTCMediaStreamTrackKindAudio) {
+            }
+#endif
+            if (track.kind == kRTCMediaStreamTrackKindAudio) {
                 RTCAudioTrack *audioTrack = (RTCAudioTrack *)track;
                 [peerConnection addAudioTrackAdapter:audioTrack];
                 WebRTCModuleOptions *options = [WebRTCModuleOptions sharedInstance];
@@ -1051,10 +1090,13 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(peerConnectionRemoveTrack
         RTCMediaStreamTrack *track = rtpReceiver.track;
         if (track) {
             NSString *trackId = track.trackId;
+#if !STREAM_AUDIO_ONLY
             if (track.kind == kRTCMediaStreamTrackKindVideo) {
                 [peerConnection removeVideoTrackAdapter:(RTCVideoTrack *)track];
                 [peerConnection removeVideoDimensionDetector:(RTCVideoTrack *)track];
-            } else if (track.kind == kRTCMediaStreamTrackKindAudio) {
+            }
+#endif
+            if (track.kind == kRTCMediaStreamTrackKindAudio) {
                 [peerConnection removeAudioTrackAdapter:(RTCAudioTrack *)track];
             }
             [peerConnection.remoteTracks removeObjectForKey:trackId];

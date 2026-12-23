@@ -24,7 +24,13 @@
     "debug": "^4.4.3"
   },
   "peerDependencies": {
+    "expo": "*",
     "react-native": ">=0.73.0"
+  },
+  "peerDependenciesMeta": {
+    "expo": {
+      "optional": true
+    }
   },
   "files": [
     "lib",
@@ -47,6 +53,7 @@
     "!**/__tests__",
     "!**/__fixtures__",
     "!**/__mocks__",
+    "!**/xcuserdata",
     "!**/.*"
   ],
   "scripts": {
@@ -62,6 +69,7 @@
   },
   "devDependencies": {
     "@semantic-release/changelog": "^6.0.3",
+    "@semantic-release/exec": "^7.1.0",
     "@semantic-release/git": "^10.0.1",
     "@types/debug": "4.1.7",
     "@types/react": "^19.1.8",

@@ -1,6 +1,5 @@
 
-#import <WebRTC/RTCAudioRenderer.h>
-#import <WebRTC/RTCPeerConnection.h>
+#import "WebRTCImports.h"
 #import "WebRTCModule.h"
 
 @interface RTCPeerConnection (AudioTrackAdapter)

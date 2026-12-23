@@ -5,13 +5,9 @@
 #import <React/RCTLog.h>
 #import <React/RCTView.h>
 
-#import <WebRTC/RTCCameraVideoCapturer.h>
-#import <WebRTC/RTCVideoCapturer.h>
-#import <WebRTC/RTCVideoFrame.h>
+#import "WebRTCImports.h"
 #if TARGET_OS_OSX
-#import <WebRTC/RTCMTLNSVideoView.h>
 #else
-#import <WebRTC/RTCVideoRenderingView.h>
 #endif
 
 #import "RTCCameraPreviewViewManager.h"

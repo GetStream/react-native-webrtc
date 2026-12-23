@@ -16,9 +16,21 @@ permissions:
 jobs:
   ios-compile:
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both packages come from this repository: @stream-io/react-native-webrtc and
+        # @stream-io/react-native-webrtc-audio-only. See Documentation/AudioOnly.md.
+        variant: [ full, audio-only ]
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: ./.github/actions/setup-node
+
+    # Renames the package and sets the marker that makes the podspec pick the audio-only binary.
+    # The example app then shows its audio loopback call.
+    - name: Make this the audio-only package
+      if: matrix.variant == 'audio-only'
+      run: node tools/audio-only-package.mjs apply
 
     - name: Get Xcode version
       id: xcode
@@ -30,9 +42,9 @@ jobs:
         path: |
           examples/GumTestApp/ios/Pods
           ~/Library/Caches/CocoaPods
-        key: ${{ runner.os }}-xcode-${{ steps.xcode.outputs.version }}-pods-${{ hashFiles('examples/GumTestApp/ios/Podfile', 'stream-react-native-webrtc.podspec', 'examples/GumTestApp/package.json') }}
+        key: ${{ runner.os }}-xcode-${{ steps.xcode.outputs.version }}-${{ matrix.variant }}-pods-${{ hashFiles('examples/GumTestApp/ios/Podfile', 'stream-react-native-webrtc.podspec', 'examples/GumTestApp/package.json') }}
         restore-keys: |
-          ${{ runner.os }}-xcode-${{ steps.xcode.outputs.version }}-pods-
+          ${{ runner.os }}-xcode-${{ steps.xcode.outputs.version }}-${{ matrix.variant }}-pods-
 
     - name: Install example node modules
       working-directory: ./examples/GumTestApp/

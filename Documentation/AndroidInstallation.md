@@ -6,6 +6,32 @@ See a sample app in the `examples/GumTestApp` directory.
 
 **IMPORTANT:** Android API level >= 24 are supported.
 
+## Stream's Maven repository
+
+The WebRTC library this package depends on, `io.getstream:stream-video-webrtc-android` (or `stream-video-webrtc-android-audioonly` for `@stream-io/react-native-webrtc-audio-only`), is published to Stream's Maven repository, `https://stream-io-repo.com`, not to Maven Central. This package's `android/build.gradle` adds that repository to every Gradle project when it is configured. When Gradle runs with `--configure-on-demand`, as `expo run:android` does, the app resolves its dependencies first and the build fails with `Could not find io.getstream:stream-video-webrtc-android...`.
+
+**Expo:** add the package's config plugin to `app.json` (or `app.config.js`) and run `npx expo prebuild` again:
+
+```json
+{
+  "expo": {
+    "plugins": ["@stream-io/react-native-webrtc"]
+  }
+}
+```
+
+Use `"@stream-io/react-native-webrtc-audio-only"` for the audio-only package. The plugin adds the repository to `android.extraMavenRepos` in `android/gradle.properties`, which Expo applies to every project before any is configured. Repositories already listed there are kept. The Stream Video React Native SDK's plugin adds the same entry, so with both plugins the repository is listed once.
+
+**React Native without Expo:** if your build uses `--configure-on-demand`, add the repository to `android/build.gradle`:
+
+```gradle
+allprojects {
+    repositories {
+        maven { url 'https://stream-io-repo.com' }
+    }
+}
+```
+
 ## Declaring Permissions
 
 In `android/app/src/main/AndroidManifest.xml` add the following permissions before the `<application>` section.  

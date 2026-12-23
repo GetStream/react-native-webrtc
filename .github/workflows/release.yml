@@ -6,6 +6,14 @@ on:
         description: Run release in "dry run" mode (does not publish)
         default: false
         type: boolean
+      audio_only_tag:
+        description: Only publish @stream-io/react-native-webrtc-audio-only, from this existing release tag (such as v156.1.0). For a release whose audio-only publish failed
+        default: ''
+        type: string
+      audio_only_channel:
+        description: With audio_only_tag, the release's channel (such as beta or 156.x). Empty for latest
+        default: ''
+        type: string
 
 permissions:
   id-token: write # Required for npm Trusted Publishing (OIDC) + provenance
@@ -25,7 +33,7 @@ jobs:
     name: Release from "${{ github.ref_name }}" branch
     runs-on: { group: github-public-amd64 }
     # GH does not allow limiting branches in workflow_dispatch settings, so guard here.
-    if: ${{ inputs.dry_run || github.ref_name == 'master' || github.ref_name == 'beta' || github.ref_name == 'alpha' || startsWith(github.ref_name, 'release') || endsWith(github.ref_name, '.x') }}
+    if: ${{ !inputs.audio_only_tag && (inputs.dry_run || github.ref_name == 'master' || github.ref_name == 'beta' || github.ref_name == 'alpha' || startsWith(github.ref_name, 'release') || endsWith(github.ref_name, '.x')) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,6 +48,53 @@ jobs:
         run: >
           npx semantic-release
           ${{ inputs.dry_run && '--dry-run' || '' }}
+
+  # Finishes a release whose full package went out but whose audio-only one did not. semantic-release
+  # can't do it: the tag exists, so it finds nothing to release. This runs in the same workflow file,
+  # because npm Trusted Publishing accepts only the workflow set up on npmjs.com.
+  audio_only_package:
+    name: Publish the audio-only package from "${{ inputs.audio_only_tag }}"
+    if: ${{ inputs.audio_only_tag }}
+    runs-on: { group: github-public-amd64 }
+    permissions:
+      id-token: write # npm Trusted Publishing (OIDC) + provenance
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.audio_only_tag }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-node
+
+      - name: Check the version and channel
+        env:
+          TAG: ${{ inputs.audio_only_tag }}
+          CHANNEL: ${{ inputs.audio_only_channel }}
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [ "$version" != "${TAG#v}" ]; then
+            echo "::error::package.json at $TAG has version $version."
+            exit 1
+          fi
+          if [ -z "$CHANNEL" ] && [[ "$version" == *-* ]]; then
+            echo "::error::$version is a prerelease: set audio_only_channel, so that it doesn't become latest."
+            exit 1
+          fi
+
+      - name: Check the Android artifacts
+        run: node tools/audio-only-package.mjs verify
+
+      - name: Pack without publishing
+        if: ${{ inputs.dry_run }}
+        run: node tools/audio-only-package.mjs run -- npm pack --dry-run
+
+      - name: Publish
+        if: ${{ !inputs.dry_run }}
+        env:
+          CHANNEL: ${{ inputs.audio_only_channel }}
+        run: node tools/audio-only-package.mjs publish "$CHANNEL"
 
   # A job of its own, so that the SBOM tool runs without the npm publishing permission.
   sbom:

@@ -4,15 +4,10 @@
 #import <React/RCTLog.h>
 #import <React/RCTView.h>
 
-#import <WebRTC/RTCMediaStream.h>
+#import "WebRTCImports.h"
 #if TARGET_OS_OSX
-#import <WebRTC/RTCMTLNSVideoView.h>
 #else
-#import <WebRTC/RTCVideoRenderingView.h>
 #endif
-#import <WebRTC/RTCCVPixelBuffer.h>
-#import <WebRTC/RTCVideoFrame.h>
-#import <WebRTC/RTCVideoTrack.h>
 
 #import "RTCVideoViewManager.h"
 #import "WebRTCModule.h"

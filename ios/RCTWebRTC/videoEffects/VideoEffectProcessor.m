@@ -1,4 +1,4 @@
-#import <WebRTC/RTCVideoCapturer.h>
+#import "WebRTCImports.h"
 
 #import "VideoEffectProcessor.h"
 

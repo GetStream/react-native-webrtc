@@ -309,9 +309,11 @@
         [tracks addObject:[SerializeUtils trackToJSONWithPeerConnectionId:id track:audioTrack]];
     }
 
+#if !STREAM_AUDIO_ONLY
     for (RTCVideoTrack *videoTrack in stream.videoTracks) {
         [tracks addObject:[SerializeUtils trackToJSONWithPeerConnectionId:id track:videoTrack]];
     }
+#endif
 
     streamDictionary[@"tracks"] = tracks;
 

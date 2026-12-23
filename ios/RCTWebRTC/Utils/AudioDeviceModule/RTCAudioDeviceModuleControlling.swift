@@ -3,7 +3,11 @@
 //
 
 import Combine
+#if STREAM_AUDIO_ONLY
+import StreamWebRTCAudioOnly
+#else
 import WebRTC
+#endif
 
 /// Abstraction over `RTCAudioDeviceModule` so tests can provide fakes while
 /// production code continues to rely on the WebRTC-backed implementation.
